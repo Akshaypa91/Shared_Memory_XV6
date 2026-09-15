@@ -1,3 +1,4 @@
+# Original xv6
 *~
 _*
 *.o
@@ -9,8 +10,14 @@ vectors.S
 bootblock
 entryother
 initcode
-initcode.out
-kernel
-kernelmemfs
-mkfs
-.gdbinit
+
+# C compiled files
+*.out
+
+# Shared memory programs
+shm
+writer
+reader
+
+# macOS
+.DS_Store
