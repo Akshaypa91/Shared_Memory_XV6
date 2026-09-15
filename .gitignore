@@ -1,0 +1,17 @@
+# C compiled files
+*.o
+*.out
+
+# Executable files
+shm
+writer
+reader
+
+# macOS
+.DS_Store
+
+# VS Code
+.vscode/
+
+# Node modules
+node_modules/
