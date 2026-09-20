@@ -1,67 +1,85 @@
 #include "types.h"
 #include "defs.h"
 #include "param.h"
-#include "memlayout.h"
-#include "mmu.h"
-#include "x86.h"
-#include "shm.h"
-#include "spinlock.h"
+#include "mmu.h" //get PGSIZE
 #include "shm.h"
 
-struct {
-    struct spinlock lock; //Multiple processes simultaneously shmget() call kar sakte hain
-    struct shm segments[MAX_SHM];
-} shm_table;
-
+struct shm shm_table[SHM_MAX];
 
 void shminit(void) {
-    initlock(&shm_table.lock, "shm"); //initiallize lock
-    //initially all shared mem tab entries are empty
-    for(int i = 0; i < MAX_SHM; i++) {
-        shm_table.segments[1].used = 0;
+    int i, j;
+    for(i = 0; i < SHM_MAX; i++){
+        shm_table[i].key = -1;
+        shm_table[i].id = -1;
+        shm_table[i].size = 0;
+        shm_table[i].npages = 0;
+        shm_table[i].refcnt = 0;
+        shm_table[i].mode = 0;
+
+        for(j = 0; j < SHM_MAX_PAGES; j++) {
+            shm_table[i].pages[j] = 0;
+        }
     }
 }
 
+int shmget_internal(int key, int size, int mode) {
+    int i, j;
 
-int shmget(int key, int size, int flags) {
+    // Invalid size
     if(size <= 0) return -1;
-    acquire(&shm_table.lock); //lock shared memory table
 
-    //check already exist shared mem with this key
-    int i;
-    for(i = 0; i < MAX_SHM; i++) {
-        if(shm_table.segments[i].used && shm_table.segments[i].key == key) {
-            int id = shm_table.segments[i].id;
-            release (&shm_table.lock);
-            return id;
+    // Calculate number of pages
+    int npages = (size + PGSIZE - 1) / PGSIZE;
+
+    // Segment too large
+    if(npages > SHM_MAX_PAGES)
+        return -1;
+
+    // Check whether key already exists
+    for(i = 0; i < SHM_MAX; i++){
+        if(shm_table[i].key == key){
+            return shm_table[i].id;
         }
     }
 
-    //key not esist and ipc_create not given
-    if(!(flags & IPC_CREATE)) {
-        release(&shm_table.lock);
-        return -1;
+    // Find free entry
+    for(i = 0; i < SHM_MAX; i++){
+        if(shm_table[i].key == -1) break;
     }
 
-    //find empty entry
-    for(i = 0; i < MAX_SHM; i++) {
-        if(!shm_table.segments[i].used) {
-            break;
+    // No free SHM slot
+    if(i == SHM_MAX)
+        return -1;
+
+    // Initialize SHM entry
+    shm_table[i].key = key;
+    shm_table[i].id = i;
+    shm_table[i].size = size;
+    shm_table[i].npages = npages;
+    shm_table[i].refcnt = 0;
+    shm_table[i].mode = mode;
+
+    // Allocate physical pages
+    for(j = 0; j < npages; j++){
+        shm_table[i].pages[j] = kalloc();
+
+        if(shm_table[i].pages[j] == 0){
+            //Free already allocated pages
+            for(int k = 0; k < j; k++){
+                kfree(shm_table[i].pages[k]);
+                shm_table[i].pages[k] = 0;
+            }
+
+            // Reset SHM entry
+            shm_table[i].key = -1;
+            shm_table[i].id = -1;
+            shm_table[i].size = 0;
+            shm_table[i].npages = 0;
+            shm_table[i].refcnt = 0;
+            shm_table[i].mode = 0;
+            return -1;
         }
+        memset(shm_table[i].pages[j], 0, PGSIZE);
     }
-
-    //no empty entry available
-    if(i == MAX_SHM) {
-        release(&shm_table.lock);
-        return -1;
-    }
-
-    //create new share memory segment
-    shm_table.segments[i].used = 1;
-    shm_table.segments[i].key = key;
-    shm_table.segments[i].id = i+1;
-    shm_table.segments[i].size = size;
-    
-    release(&shm_table.lock);
-    return i+1;
+    return shm_table[i].id;
 }

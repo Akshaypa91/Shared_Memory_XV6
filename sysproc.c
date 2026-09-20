@@ -7,7 +7,7 @@
 #include "mmu.h"
 #include "proc.h"
 
-extern int shmget(int key, int size, int flags);
+extern int shmget_internal(int key, int size, int flags);
 int sys_shmget(void) {
   int key;
   int size;
@@ -16,7 +16,7 @@ int sys_shmget(void) {
   if(argint(1, &size) < 0) return -1;
   if(argint(2, &flags) < 0) return -1;
 
-  return shmget(key, size, flags);
+  return shmget_internal(key, size, flags);
 }
 
 int
