@@ -7,6 +7,18 @@
 #include "mmu.h"
 #include "proc.h"
 
+extern int shmget(int key, int size, int flags);
+int sys_shmget(void) {
+  int key;
+  int size;
+  int flags;
+  if(argint(0, &key) < 0) return -1;
+  if(argint(1, &size) < 0) return -1;
+  if(argint(2, &flags) < 0) return -1;
+
+  return shmget(key, size, flags);
+}
+
 int
 sys_fork(void)
 {

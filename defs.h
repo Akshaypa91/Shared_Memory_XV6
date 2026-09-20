@@ -10,6 +10,10 @@ struct sleeplock;
 struct stat;
 struct superblock;
 
+//shm.c
+void shminit(void);
+int shmget(int key, int size);
+
 // bio.c
 void            binit(void);
 struct buf*     bread(uint, uint);
