@@ -183,6 +183,7 @@ UPROGS=\
 	_wc\
 	_zombie\
 	_shmtest\
+	_shmat_test\
 
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)

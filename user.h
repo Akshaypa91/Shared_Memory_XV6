@@ -24,6 +24,7 @@ char* sbrk(int);
 int sleep(int);
 int uptime(void);
 int shmget(int key, int size, int flags); //shmget
+char* shmat(int,void*,int);//return value represents the starting address of the attached memory
 
 // ulib.c
 int stat(const char*, struct stat*);

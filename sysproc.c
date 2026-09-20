@@ -19,6 +19,27 @@ int sys_shmget(void) {
   return shmget(key, size, flags);
 }
 
+extern char* shmat(int shmid, void *shmaddr, int shmflg);
+
+int
+sys_shmat(void)
+{
+    int shmid;
+    int shmaddr;
+    int shmflg;
+
+    if(argint(0, &shmid) < 0)
+        return -1;
+
+    if(argint(1, &shmaddr) < 0)
+        return -1;
+
+    if(argint(2, &shmflg) < 0)
+        return -1;
+
+    return (int)shmat(shmid, (void*)shmaddr, shmflg);
+}
+
 int
 sys_fork(void)
 {
@@ -101,3 +122,5 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+
