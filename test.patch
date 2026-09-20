@@ -1,0 +1,286 @@
+diff --git a/.gitignore b/.gitignore
+index e8a3884..3e2c9de 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,14 +1,16 @@
+-# C compiled files
++*~
++_*
+ *.o
+-*.out
+-
+-# Executable files
+-shm
+-writer
+-reader
+-
+-# macOS
+-.DS_Store
+-
+-# VS Code
+-.vscode/
++*.d
++*.asm
++*.sym
++*.img
++vectors.S
++bootblock
++entryother
++initcode
++initcode.out
++kernel
++kernelmemfs
++mkfs
++.gdbinit
+diff --git a/Basic_Codes/Create_Shared_Mem b/Basic_Codes/Create_Shared_Mem
+deleted file mode 100755
+index 90ab49a..0000000
+Binary files a/Basic_Codes/Create_Shared_Mem and /dev/null differ
+diff --git a/Basic_Codes/Create_Shared_Mem.c b/Basic_Codes/Create_Shared_Mem.c
+deleted file mode 100644
+index 7a4d38f..0000000
+--- a/Basic_Codes/Create_Shared_Mem.c
++++ /dev/null
+@@ -1,10 +0,0 @@
+-#include <stdio.h>
+-#include <sys/ipc.h>
+-#include <sys/shm.h>
+-
+-int main() {
+-    int key = 9112;
+-    int shmid = shmget(key, 2048, 0666); //IPC_CREAT create if not present
+-    printf("Shared Memory ID: %d\n", shmid);
+-    return 0;
+-}
+\ No newline at end of file
+diff --git a/Basic_Codes/Delete_Shared_Mem b/Basic_Codes/Delete_Shared_Mem
+deleted file mode 100755
+index 9378b82..0000000
+Binary files a/Basic_Codes/Delete_Shared_Mem and /dev/null differ
+diff --git a/Basic_Codes/Delete_Shared_Mem.c b/Basic_Codes/Delete_Shared_Mem.c
+deleted file mode 100755
+index 93e2840..0000000
+--- a/Basic_Codes/Delete_Shared_Mem.c
++++ /dev/null
+@@ -1,23 +0,0 @@
+-#include <stdio.h>
+-#include <sys/ipc.h>
+-#include <sys/shm.h>
+-#include <string.h>
+-
+-int main() {
+-    int size = 2048;
+-    int id = shmget(9112, size, 0666 | IPC_CREAT);
+-    // printf("%d", id);
+-    char *p = shmat(id, NULL, 0);
+-
+-    strcpy(p, "Hello Shared Memory");
+-    printf("%s\n", p);
+-
+-    // Detach
+-    shmdt(p);
+-    // strcpy(p, "Hdfjnqodfbnwqny");
+-    // printf("%s\n", p);
+-
+-    // Delete shared memory
+-    shmctl(id, IPC_RMID, NULL);
+-    return 0;
+-}
+\ No newline at end of file
+diff --git a/Basic_Codes/README.md b/Basic_Codes/README.md
+deleted file mode 100644
+index 200b883..0000000
+--- a/Basic_Codes/README.md
++++ /dev/null
+@@ -1,93 +0,0 @@
+-# Shared_Memory_xv6
+-
+-
+-
+-## Getting started
+-
+-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+-
+-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+-
+-## Add your files
+-
+-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
+-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+-
+-```
+-cd existing_repo
+-git remote add origin https://gitlab.com/Akshaypa91/shared_memory_xv6.git
+-git branch -M main
+-git push -uf origin main
+-```
+-
+-## Integrate with your tools
+-
+-* [Set up project integrations](https://gitlab.com/Akshaypa91/shared_memory_xv6/-/settings/integrations)
+-
+-## Collaborate with your team
+-
+-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
+-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
+-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
+-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
+-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+-
+-## Test and Deploy
+-
+-Use the built-in continuous integration in GitLab.
+-
+-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
+-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
+-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
+-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
+-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+-
+-***
+-
+-# Editing this README
+-
+-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+-
+-## Suggestions for a good README
+-
+-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+-
+-## Name
+-Choose a self-explaining name for your project.
+-
+-## Description
+-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+-
+-## Badges
+-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+-
+-## Visuals
+-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+-
+-## Installation
+-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+-
+-## Usage
+-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+-
+-## Support
+-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+-
+-## Roadmap
+-If you have ideas for releases in the future, it is a good idea to list them in the README.
+-
+-## Contributing
+-State if you are open to contributions and what your requirements are for accepting them.
+-
+-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+-
+-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+-
+-## Authors and acknowledgment
+-Show your appreciation to those who have contributed to the project.
+-
+-## License
+-For open source projects, say how it is licensed.
+-
+-## Project status
+-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+diff --git a/Basic_Codes/Read_data b/Basic_Codes/Read_data
+deleted file mode 100755
+index 64240b2..0000000
+Binary files a/Basic_Codes/Read_data and /dev/null differ
+diff --git a/Basic_Codes/Read_data.c b/Basic_Codes/Read_data.c
+deleted file mode 100644
+index 18c5f67..0000000
+--- a/Basic_Codes/Read_data.c
++++ /dev/null
+@@ -1,11 +0,0 @@
+-#include <stdio.h>
+-#include <sys/ipc.h>
+-#include <sys/shm.h>
+-
+-int main() {
+-    int shmid = shmget(9112, 2048, 0666);
+-    char *ptr = shmat(shmid, NULL, 0);
+-
+-    printf("Data read: %s\n", ptr);
+-    return 0;
+-}
+\ No newline at end of file
+diff --git a/Basic_Codes/Write_data b/Basic_Codes/Write_data
+deleted file mode 100755
+index 51465eb..0000000
+Binary files a/Basic_Codes/Write_data and /dev/null differ
+diff --git a/Basic_Codes/Write_data.c b/Basic_Codes/Write_data.c
+deleted file mode 100644
+index 78d3ad9..0000000
+--- a/Basic_Codes/Write_data.c
++++ /dev/null
+@@ -1,13 +0,0 @@
+-#include <stdio.h>
+-#include <sys/ipc.h>
+-#include <sys/shm.h>
+-#include <string.h>
+-
+-int main() {
+-    int shmid = shmget(9112, 2048, 0666 | IPC_CREAT);
+-    char *ptr = shmat(shmid, NULL, 0);
+-
+-    strcpy(ptr, "Hello World");
+-    printf("Data written: %s\n", ptr);
+-    return 0;
+-}
+\ No newline at end of file
+diff --git a/Basic_Codes/r1 b/Basic_Codes/r1
+deleted file mode 100755
+index 6862e77..0000000
+Binary files a/Basic_Codes/r1 and /dev/null differ
+diff --git a/Basic_Codes/r1.c b/Basic_Codes/r1.c
+deleted file mode 100644
+index b99a4fd..0000000
+--- a/Basic_Codes/r1.c
++++ /dev/null
+@@ -1,13 +0,0 @@
+-// Writer and Reader using two processes
+-//Reader
+-
+-#include <stdio.h>
+-#include <sys/ipc.h>
+-#include <sys/shm.h>
+-
+-int main() {
+-    int shmid = shmget(9112, 1024, 0666);
+-    char *p = shmat(shmid, NULL, 0);
+-    printf("Reader got: %s\n", p);
+-    return 0;
+-}
+\ No newline at end of file
+diff --git a/Basic_Codes/w1 b/Basic_Codes/w1
+deleted file mode 100755
+index 4bf6053..0000000
+Binary files a/Basic_Codes/w1 and /dev/null differ
+diff --git a/Basic_Codes/w1.c b/Basic_Codes/w1.c
+deleted file mode 100644
+index 165baf9..0000000
+--- a/Basic_Codes/w1.c
++++ /dev/null
+@@ -1,17 +0,0 @@
+-// Writer and Reader using two processes
+-//Writer
+-//ipcs -m to check shared memory
+-
+-#include <stdio.h>
+-#include <sys/ipc.h>
+-#include <sys/shm.h>
+-#include <string.h>
+-
+-int main() {
+-    int shmid = shmget(9112, 2048, 0666 | IPC_CREAT);
+-    char *p = shmat(shmid, NULL, 0);
+-
+-    strcpy(p, "Message from Writer");
+-    printf("Written successfully\n");
+-    return 0;
+-}
+\ No newline at end of file
