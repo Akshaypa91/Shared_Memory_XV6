@@ -5,10 +5,10 @@
 int main(void) {
     printf(1, "Testing shmegt\n");
 
-    int id1 = shmget(100, 4096);
+    int id1 = shmget(100, 4096, 01000);
     printf(1, "First shmget: %d\n", id1);
 
-    int id2 = shmget(102, 4096);
+    int id2 = shmget(100, 4096, 01000);
     printf(1, "Second shmget: %d\n", id2);
 
     if(id1 == id2) {
