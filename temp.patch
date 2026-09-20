@@ -1,0 +1,27 @@
+diff --git a/param.h b/param.h
+index a7e90ef..d74f51a 100644
+--- a/param.h
++++ b/param.h
+@@ -11,4 +11,3 @@
+ #define LOGSIZE      (MAXOPBLOCKS*3)  // max data blocks in on-disk log
+ #define NBUF         (MAXOPBLOCKS*3)  // size of disk block cache
+ #define FSSIZE       1000  // size of file system in blocks
+-
+diff --git a/shm.h b/shm.h
+index 393d477..75ab521 100644
+--- a/shm.h
++++ b/shm.h
+@@ -7,8 +7,8 @@ struct shm {
+     int key;
+     int id;
+     int size;
+-    // int npages; //actual pages kitne chahiye. one page ka hai4096 bytes
+-    // int refcnt; //kitne processes ne shared memory attach ki hai
+-    // int mode;
+-    // char *pages[SHM_MAX_PAGES]; //actual allocated physical pages ke addresses store karega
++    int npages; //actual pages kitne chahiye. one page ka hai4096 bytes
++    int refcnt; //kitne processes ne shared memory attach ki hai
++    int mode;
++    char *pages[SHM_MAX_PAGES]; //actual allocated physical pages ke addresses store karega
+ };
+\ No newline at end of file
