@@ -83,3 +83,10 @@ int shmget_internal(int key, int size, int mode) {
     }
     return shm_table[i].id;
 }
+
+
+char *
+shmat(int shmid, void *shmaddr, int shmflg)
+{
+    return (char*)-1;
+}

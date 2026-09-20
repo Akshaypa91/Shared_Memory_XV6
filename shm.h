@@ -10,5 +10,5 @@ struct shm {
     int refcnt; //kitne processes ne shared memory attach ki hai
     int mode;
 
-    char *pages[SHM_MAX_PAGES]; //actual allocated physical pages ke addresses store karega
+    char *pages[SHM_MAX_PAGES]; //kernel virtual addresses stored
 };

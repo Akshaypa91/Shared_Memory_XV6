@@ -23,7 +23,6 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
-<<<<<<< HEAD
 int shmget(int key, int size, int flags); //shmget
 char* shmat(int,void*,int);//return value represents the starting address of the attached memory
 int shmget(int key, int size, int mode); //shmget

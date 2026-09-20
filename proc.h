@@ -1,3 +1,4 @@
+#include "shm.h"
 // Per-CPU state
 struct cpu {
   uchar apicid;                // Local APIC ID
@@ -57,7 +58,14 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
-  struct shm_mapping shm_maps[MAX_SHM];
+  struct shm_mapping shm_maps[SHM_MAX];
+};
+
+struct shm_mapping {
+  int shmid;
+  uint addr;
+  int size;
+  int used;
 };
 
 // Process memory is laid out contiguously, low addresses first:

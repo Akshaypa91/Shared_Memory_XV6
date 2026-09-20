@@ -88,7 +88,9 @@ allocproc(void)
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
-
+  for(int i = 0; i < SHM_MAX; i++){
+    p->shm_maps[i].used = 0;
+  }
   release(&ptable.lock);
 
   // Allocate kernel stack.
