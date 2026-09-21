@@ -42,16 +42,16 @@ int shmget_internal(int key, int size, int mode) {
         }
     }
 
-    // Find free entry
+    //Find free entry
     for(i = 0; i < SHM_MAX; i++){
         if(shm_table[i].key == -1) break;
     }
 
-    // No free SHM slot
+    //No free SHM slot
     if(i == SHM_MAX)
         return -1;
 
-    // Initialize SHM entry
+    //Initialize SHM entry
     shm_table[i].key = key;
     shm_table[i].id = i;
     shm_table[i].size = size;
@@ -59,7 +59,7 @@ int shmget_internal(int key, int size, int mode) {
     shm_table[i].refcnt = 0;
     shm_table[i].mode = mode;
 
-    // Allocate physical pages
+    //Allocate physical pages
     for(j = 0; j < npages; j++){
         shm_table[i].pages[j] = kalloc();
 
@@ -70,7 +70,7 @@ int shmget_internal(int key, int size, int mode) {
                 shm_table[i].pages[k] = 0;
             }
 
-            // Reset SHM entry
+            //Reset SHM entry
             shm_table[i].key = -1;
             shm_table[i].id = -1;
             shm_table[i].size = 0;
