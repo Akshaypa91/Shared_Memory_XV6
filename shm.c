@@ -3,6 +3,31 @@
 #include "param.h"
 #include "mmu.h" //get PGSIZE
 #include "shm.h"
+#include "proc.h"
+#include "memlayout.h"
+#define SHM_BASE 0x70000000 //dedicated shared-memory virtual-address region begins.
+#define SHM_SLOT_SIZE (SHM_MAX_PAGES * PGSIZE) //0x10000
+
+/*
+    Demonstration of layout
+    SHM_BASE
+    0x70000000
+        │
+        ├── slot 0: 64 KB
+        │
+    0x70010000
+        │
+        ├── slot 1: 64 KB
+        │
+    0x70020000
+        │
+        ├── slot 2: 64 KB
+        │
+        and so onnnn
+
+*/
+
+struct shm shm_table[SHM_MAX];
 
 struct shm shm_table[SHM_MAX];
 
@@ -88,5 +113,60 @@ int shmget_internal(int key, int size, int mode) {
 char *
 shmat(int shmid, void *shmaddr, int shmflg)
 {
-    return (char*)-1;
+    int i;
+    int j;
+
+    // Find SHM segment
+    for(i = 0; i < SHM_MAX; i++){
+        if(shm_table[i].id == shmid)
+            break;
+    }
+
+    if(i == SHM_MAX){
+        cprintf("shmat: shmid %d not found\n", shmid);
+        return (char*)-1;
+    }
+
+    struct shm *shm = &shm_table[i];
+
+    struct proc *p = myproc();
+
+    uint base = SHM_BASE + (i * SHM_SLOT_SIZE);
+
+    // Find free mapping slot
+    int map_slot = -1;
+
+    for(i = 0; i < SHM_MAX; i++){
+        if(p->shm_maps[i].used == 0){
+            map_slot = i;
+            break;
+        }
+    }
+
+    if(map_slot == -1){
+        cprintf("shmat: no free mapping slot\n");
+        return (char*)-1;
+    }
+
+    // Map SHM pages
+    for(j = 0; j < shm->npages; j++){
+        uint va = base + j * PGSIZE;
+        uint pa = V2P(shm->pages[j]);
+
+        if(mappages(p->pgdir, (char*)va, PGSIZE, pa,
+                    PTE_W | PTE_U) < 0){
+            cprintf("shmat: mappages failed for page %d\n", j);
+            return (char*)-1;
+        }
+    }
+
+    // Record mapping
+    p->shm_maps[map_slot].shmid = shmid;
+    p->shm_maps[map_slot].addr = base;
+    p->shm_maps[map_slot].size = shm->size;
+    p->shm_maps[map_slot].used = 1;
+
+    shm->refcnt++;
+
+    return (char*)base;
 }

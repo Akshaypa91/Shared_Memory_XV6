@@ -1,5 +1,7 @@
 #define SHM_MAX 16 //maximum 16 shared-memory segments
-#define SHM_MAX_PAGES 16 //ek segment maximum 16 pages. 16*4096 = 64kb
+#define SHM_MAX_PAGES 16 //ek segment maximum 16 pages. 16*4096 = 64kb is the maximum possible SHM segment
+
+
 
 struct shm {
     int key;
