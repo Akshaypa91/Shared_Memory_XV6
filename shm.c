@@ -29,7 +29,6 @@
 
 struct shm shm_table[SHM_MAX];
 
-struct shm shm_table[SHM_MAX];
 
 void shminit(void) {
     int i, j;
