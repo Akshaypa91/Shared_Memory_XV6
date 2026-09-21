@@ -61,13 +61,6 @@ struct proc {
   struct shm_mapping shm_maps[SHM_MAX];
 };
 
-struct shm_mapping {
-  int shmid;
-  uint addr;
-  int size;
-  int used;
-};
-
 // Process memory is laid out contiguously, low addresses first:
 //   text
 //   original data and bss

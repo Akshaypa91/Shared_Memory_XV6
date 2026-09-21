@@ -73,8 +73,7 @@ int shmget_internal(int key, int size, int mode) {
     }
 
     // No free SHM slot
-    if(i == SHM_MAX)
-        return -1;
+    if(i == SHM_MAX) return -1;
 
     // Initialize SHM entry
     shm_table[i].key = key;
@@ -132,7 +131,7 @@ shmat(int shmid, void *shmaddr, int shmflg)
     struct proc *p = myproc();
 
     uint base = SHM_BASE + (i * SHM_SLOT_SIZE);
-
+    
     // Find free mapping slot
     int map_slot = -1;
 
