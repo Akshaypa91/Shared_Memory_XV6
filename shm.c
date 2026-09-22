@@ -29,7 +29,6 @@
 
 struct shm shm_table[SHM_MAX];
 
-
 void shminit(void) {
     int i, j;
     for(i = 0; i < SHM_MAX; i++){
@@ -49,32 +48,31 @@ void shminit(void) {
 int shmget_internal(int key, int size, int mode) {
     int i, j;
 
-    // Invalid size
+    //invalid size
     if(size <= 0) return -1;
 
-    // Calculate number of pages
+    //calc no.of pages
     int npages = (size + PGSIZE - 1) / PGSIZE;
 
-    // Segment too large
-    if(npages > SHM_MAX_PAGES)
-        return -1;
+    //segment is too large
+    if(npages > SHM_MAX_PAGES) return -1;
 
-    // Check whether key already exists
+    //check key is already exists
     for(i = 0; i < SHM_MAX; i++){
         if(shm_table[i].key == key){
             return shm_table[i].id;
         }
     }
 
-    // Find free entry
+    //find free entry
     for(i = 0; i < SHM_MAX; i++){
         if(shm_table[i].key == -1) break;
     }
 
-    // No free SHM slot
+    //no free SHM slot
     if(i == SHM_MAX) return -1;
 
-    // Initialize SHM entry
+    //initialize SHM entry
     shm_table[i].key = key;
     shm_table[i].id = i;
     shm_table[i].size = size;
@@ -82,14 +80,14 @@ int shmget_internal(int key, int size, int mode) {
     shm_table[i].refcnt = 0;
     shm_table[i].mode = mode;
 
-    // Allocate physical pages
+    //allocate physical pages
     for(j = 0; j < npages; j++){
-        shm_table[i].pages[j] = kalloc();
+        shm_table[i].pages[j] = kalloc(); //allocate one physical memory page and store is address
 
         if(shm_table[i].pages[j] == 0){
             //Free already allocated pages
             for(int k = 0; k < j; k++){
-                kfree(shm_table[i].pages[k]);
+                kfree(shm_table[i].pages[k]); //free physical memory page, jo physical pages pehle allocate kiye the unko release kar do
                 shm_table[i].pages[k] = 0;
             }
 
@@ -102,7 +100,7 @@ int shmget_internal(int key, int size, int mode) {
             shm_table[i].mode = 0;
             return -1;
         }
-        memset(shm_table[i].pages[j], 0, PGSIZE);
+        memset(shm_table[i].pages[j], 0, PGSIZE);//shared memory initially zero filled hoti hai
     }
     return shm_table[i].id;
 }
@@ -127,9 +125,10 @@ shmat(int shmid, void *shmaddr, int shmflg)
 
     struct shm *shm = &shm_table[i];
 
-    struct proc *p = myproc();
+    //get current process
+    struct proc *p = myproc(); //returns process that called shmat()
 
-    uint base = SHM_BASE + (i * SHM_SLOT_SIZE);
+    uint base = SHM_BASE + (i * SHM_SLOT_SIZE); //decide where to map the shared memory
     
     // Find free mapping slot
     int map_slot = -1;
@@ -149,16 +148,18 @@ shmat(int shmid, void *shmaddr, int shmflg)
     // Map SHM pages
     for(j = 0; j < shm->npages; j++){
         uint va = base + j * PGSIZE;
+        //shm->pages[j] contains allocated physical page address
+        //we need PA for page table mapping from VA to PA
         uint pa = V2P(shm->pages[j]);
-
         if(mappages(p->pgdir, (char*)va, PGSIZE, pa,
-                    PTE_W | PTE_U) < 0){
+                    PTE_W | PTE_U) < 0){ //user process allow to access page or allow writing
             cprintf("shmat: mappages failed for page %d\n", j);
             return (char*)-1;
         }
     }
 
     // Record mapping
+    //after actual page table mappings are created
     p->shm_maps[map_slot].shmid = shmid;
     p->shm_maps[map_slot].addr = base;
     p->shm_maps[map_slot].size = shm->size;
@@ -166,5 +167,6 @@ shmat(int shmid, void *shmaddr, int shmflg)
 
     shm->refcnt++;
 
-    return (char*)base;
+    return (char*)base; //return virtual address
+    //if the page table mapping is failed When we get (char *)-1
 }
