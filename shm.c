@@ -170,3 +170,10 @@ shmat(int shmid, void *shmaddr, int shmflg)
     return (char*)base; //return virtual address
     //if the page table mapping is failed When we get (char *)-1
 }
+
+
+//shmdt
+int shmdt(void *shmaddr) {
+
+    return 0;
+}
