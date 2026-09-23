@@ -22,3 +22,4 @@
 #define SYS_close  21
 #define SYS_shmget 22
 #define SYS_shmat 23
+#define SYS_shmdt 24

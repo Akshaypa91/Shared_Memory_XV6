@@ -173,6 +173,18 @@ shmat(int shmid, void *shmaddr, int shmflg)
 }
 
 
+
+//remove npages virtual mappings
+void unmap(pde_t *pgdir, uint va, int npages) {
+    uint a;
+
+    //check whether va page ke exact st address pr hai ya nahi
+    if(va % PGSIZE != 0) {
+        
+    }
+}
+
+
 //shmdt
 int shmdt(void *shmaddr) {
     
@@ -184,7 +196,7 @@ int shmdt(void *shmaddr) {
 
     //search shm address 
     for(i = 0; i < SHM_MAX; i++) {
-        if(p->shm_maps->used && p->shm_maps->addr == (uint)shmaddr) {
+        if(p->shm_maps[i].used && p->shm_maps[i].addr == (uint)shmaddr) {
             break;
         }
     }
@@ -200,13 +212,11 @@ int shmdt(void *shmaddr) {
 
     if(j == SHM_MAX) return -1; //correspondingshm segment global table me nahi mila
 
-    uvmunmap(p->pgdir, p->shm_maps[i].addr, shm_table[j].npages, 0); //do_free = 0 means physical pages ko free mt karo.
-    //hm sirf page table mappings remove kar rahe hai.
-    //agar hm do_free = 1 hota to uvmunmap physical page ko bhi kfree kr sakta hai.
+    unmap(p->pgdir, p->shm_maps[i].addr, shm_table[j].npages); //hm sirf page table mappings remove kar rahe hai
     
-    shm_table[j].refcnt--; //refcnt-- se physical mapping remove nahi hoti
+    if(shm_table[j].refcnt > 0) shm_table[j].refcnt--; //refcnt-- se physical mapping remove nahi hoti
     
-    
+    p->shm_maps[i].used = 0; //process mapping slot ko free kr diya
 
     return 0;
 }

@@ -40,6 +40,13 @@ sys_shmat(void)
     return (int)shmat(shmid, (void*)shmaddr, shmflg);
 }
 
+extern int shmdt(void *shmaddr);
+int sys_shmdt(void) {
+  int shmaddr;
+  if(argint(0, &shmaddr) < 0) return -1;
+  return shmdt((void*)shmaddr);
+}
+
 int
 sys_fork(void)
 {
