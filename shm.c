@@ -174,6 +174,13 @@ shmat(int shmid, void *shmaddr, int shmflg)
 
 //shmdt
 int shmdt(void *shmaddr) {
+    
+    struct proc *p = myproc(); //current process ka record deta hai
+    int i;
+
+    for(int i = 0; i < SHM_MAX; i++) {
+        
+    }
 
     return 0;
 }
