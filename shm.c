@@ -85,10 +85,11 @@ int shmget_internal(int key, int size, int mode) {
         shm_table[i].pages[j] = kalloc(); //allocate one physical memory page and store is address
 
         if(shm_table[i].pages[j] == 0){
+            //if kalloc is failed to allocate physical page
             //Free already allocated pages
             for(int k = 0; k < j; k++){
                 kfree(shm_table[i].pages[k]); //free physical memory page, jo physical pages pehle allocate kiye the unko release kar do
-                shm_table[i].pages[k] = 0;
+                shm_table[i].pages[k] = 0; //physical page ko free karne ke bad us arr entry ko reset kr do
             }
 
             // Reset SHM entry
@@ -176,11 +177,36 @@ shmat(int shmid, void *shmaddr, int shmflg)
 int shmdt(void *shmaddr) {
     
     struct proc *p = myproc(); //current process ka record deta hai
-    int i;
+    int i; //fir current process mapping index
 
-    for(int i = 0; i < SHM_MAX; i++) {
-        
+    //shm_maps me sirf current process ki mapping ki infornamtion hai.
+    //but actual shared-memory information shm_table[] main hai.
+
+    //search shm address 
+    for(i = 0; i < SHM_MAX; i++) {
+        if(p->shm_maps->used && p->shm_maps->addr == (uint)shmaddr) {
+            break;
+        }
     }
+
+    if(i == SHM_MAX) return -1; //for invalid address
+
+    int shmid = p->shm_maps[i].shmid; //get user address matched shmid
+
+    int j; //global shm table index
+    for(j = 0; j < SHM_MAX; j++) {
+        if(shm_table[j].id == shmid) break;
+    }
+
+    if(j == SHM_MAX) return -1; //correspondingshm segment global table me nahi mila
+
+    uvmunmap(p->pgdir, p->shm_maps[i].addr, shm_table[j].npages, 0); //do_free = 0 means physical pages ko free mt karo.
+    //hm sirf page table mappings remove kar rahe hai.
+    //agar hm do_free = 1 hota to uvmunmap physical page ko bhi kfree kr sakta hai.
+    
+    shm_table[j].refcnt--; //refcnt-- se physical mapping remove nahi hoti
+    
+    
 
     return 0;
 }
