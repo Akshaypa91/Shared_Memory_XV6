@@ -173,15 +173,31 @@ shmat(int shmid, void *shmaddr, int shmflg)
 }
 
 
+pte_t *walkpgdir(pde_t *pgdir, const char *va, int alloc);
 
 //remove npages virtual mappings
-void unmap(pde_t *pgdir, uint va, int npages) {
-    uint a;
+int unmap(pde_t *pgdir, uint va, int npages) {
+    uint i; //i is for current virtual page ka address
 
     //check whether va page ke exact st address pr hai ya nahi
-    if(va % PGSIZE != 0) {
-        
+    if(va % PGSIZE != 0) return -1;
+
+    for(i = va; i < va+npages*PGSIZE; i += PGSIZE) {
+        pte_t *pte; //virtual page ki page table entry ka address, mmu.h, pte_t=unit
+        pte = walkpgdir(pgdir, (char*)i, 0); //3rd argument alloc hai. sirf existing page table dhundo
+        //why not 1 => page table nahi mila to naya page table banayega but lekin hm unmap kr rahe hai.
+        //walkpgdir hume PTE ka address return karta hai
+
+        //check pte va present or not
+        if(pte == 0) return -1;
+
+        //check pte value and present bit
+        if((*pte & PTE_P) == 0) return -1; 
+        //PTE_P --> kya ye virtual page currently physical memory page se mapped hai?
+
+        *pte = 0; //sirf VA to PA wali mapping remove karta hai. ue kfree() nahi karta
     }
+    return 0;
 }
 
 
@@ -212,8 +228,10 @@ int shmdt(void *shmaddr) {
 
     if(j == SHM_MAX) return -1; //correspondingshm segment global table me nahi mila
 
-    unmap(p->pgdir, p->shm_maps[i].addr, shm_table[j].npages); //hm sirf page table mappings remove kar rahe hai
-    
+    //hm sirf page table mappings remove kar rahe hai
+    if(unmap(p->pgdir, p->shm_maps[i].addr, shm_table[j].npages) < 0){
+        return -1;
+    }
     if(shm_table[j].refcnt > 0) shm_table[j].refcnt--; //refcnt-- se physical mapping remove nahi hoti
     
     p->shm_maps[i].used = 0; //process mapping slot ko free kr diya
