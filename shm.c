@@ -235,6 +235,73 @@ int shmdt(void *shmaddr) {
     if(shm_table[j].refcnt > 0) shm_table[j].refcnt--; //refcnt-- se physical mapping remove nahi hoti
     
     p->shm_maps[i].used = 0; //process mapping slot ko free kr diya
+    
+    // If the segment was marked for deletion and
+    // no process is attached anymore, free it.
+    if(shm_table[j].refcnt == 0 && shm_table[j].marked_for_del){
+        for(int k = 0; k < shm_table[j].npages; k++){
+            if(shm_table[j].pages[k]){
+                kfree(shm_table[j].pages[k]);
+                shm_table[j].pages[k] = 0;
+            }
+        }
+
+        // Reset SHM table entry
+        shm_table[j].key = -1;
+        shm_table[j].id = -1;
+        shm_table[j].size = 0;
+        shm_table[j].npages = 0;
+        shm_table[j].refcnt = 0;
+        shm_table[j].mode = 0;
+        shm_table[j].marked_for_del = 0;
+    }
+        
+    return 0;
+    
+}
+
+
+
+int shmctl(int shmid,int cmd){
+    int i, j;
+
+    // Find the shared-memory segment
+    for(i = 0; i < SHM_MAX; i++){
+        if(shm_table[i].id == shmid)
+            break;
+    }
+
+    // Invalid shmid
+    if(i == SHM_MAX)
+        return -1;
+
+    // Currently support only IPC_RMID
+    if(cmd != IPC_RMID)
+        return -1;
+
+    // Mark the segment for deletion
+    shm_table[i].marked_for_del = 1;
+
+    // If nobody is attached, we can delete it immediately
+    if(shm_table[i].refcnt == 0){
+
+        // Free all physical pages
+        for(j = 0; j < shm_table[i].npages;j++){
+            if(shm_table[i].pages[j]){
+                kfree(shm_table[i].pages[j]);
+                shm_table[i].pages[j] = 0;
+            }
+        }
+
+        // Reset SHM table entry
+        shm_table[i].key = -1;
+        shm_table[i].id = -1;
+        shm_table[i].size = 0;
+        shm_table[i].npages = 0;
+        shm_table[i].refcnt = 0;
+        shm_table[i].mode = 0;
+        shm_table[i].marked_for_del = 0;
+    }
 
     return 0;
 }

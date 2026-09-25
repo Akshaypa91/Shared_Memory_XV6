@@ -23,3 +23,4 @@
 #define SYS_shmget 22
 #define SYS_shmat 23
 #define SYS_shmdt 24
+#define SYS_shmctl 25

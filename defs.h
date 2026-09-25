@@ -13,6 +13,7 @@ struct superblock;
 //shm.c
 void shminit(void);
 int shmget_internal(int key, int size, int mode);
+int shmctl(int shmid,int cmd);
 
 // bio.c
 void            binit(void);
