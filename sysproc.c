@@ -46,10 +46,21 @@ int sys_shmdt(void) {
   if(argint(0, &shmaddr) < 0) return -1;
   return shmdt((void*)shmaddr);
 }
+extern int shmctl(int shmid, int cmd);
 
+int sys_shmctl(void)
+{
+    int shmid;
+    int cmd;
 
+    if(argint(0, &shmid) < 0)
+        return -1;
 
+    if(argint(1, &cmd) < 0)
+        return -1;
 
+    return shmctl(shmid, cmd);
+}
 
 int
 sys_fork(void)

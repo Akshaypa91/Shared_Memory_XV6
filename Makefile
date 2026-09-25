@@ -184,7 +184,10 @@ UPROGS=\
 	_zombie\
 	_shmtest\
 	_shmat_test\
-
+	_shmctl_basic_test\
+	_shmctl_attached_test\
+	_shmctl_multi_test\
+	_shmctl_error_test
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
 
