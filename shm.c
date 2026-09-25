@@ -281,6 +281,7 @@ int shmctl(int shmid,int cmd){
 
     // Mark the segment for deletion
     shm_table[i].marked_for_del = 1;
+    // cprintf("refcnt: %d\n", shm_table[i].refcnt);
 
     // If nobody is attached, we can delete it immediately
     if(shm_table[i].refcnt == 0){

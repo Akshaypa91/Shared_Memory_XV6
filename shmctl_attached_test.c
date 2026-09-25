@@ -11,7 +11,7 @@ int shmid;
 char *addr;
 
 
-printf(1, "=== SHMCTL ATTACHED TEST ===\n");
+printf(1, "SHMCTL ATTACHED TEST\n");
 
 shmid = shmget(100, 4096, 0666);
 
