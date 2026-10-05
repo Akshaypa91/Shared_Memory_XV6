@@ -92,7 +92,7 @@ int shmget_internal(int key, int size, int mode) {
                 shm_table[i].pages[k] = 0; //physical page ko free karne ke bad us arr entry ko reset kr do
             }
 
-            // Reset SHM entry
+            //Reset SHM entry
             shm_table[i].key = -1;
             shm_table[i].id = -1;
             shm_table[i].size = 0;
@@ -113,10 +113,11 @@ shmat(int shmid, void *shmaddr, int shmflg)
     int i;
     int j;
 
-    // Find SHM segment
+    //Find SHM segment
     for(i = 0; i < SHM_MAX; i++){
-        if(shm_table[i].id == shmid)
+        if(shm_table[i].id == shmid) {
             break;
+        }
     }
 
     if(i == SHM_MAX){
@@ -159,7 +160,7 @@ shmat(int shmid, void *shmaddr, int shmflg)
         }
     }
 
-    // Record mapping
+    //Record mapping
     //after actual page table mappings are created
     p->shm_maps[map_slot].shmid = shmid;
     p->shm_maps[map_slot].addr = base;
@@ -169,7 +170,7 @@ shmat(int shmid, void *shmaddr, int shmflg)
     shm->refcnt++;
 
     return (char*)base; //return virtual address
-    //if the page table mapping is failed When we get (char *)-1
+    //if the page table mapping is failed When we get (char*)-1
 }
 
 
@@ -226,7 +227,7 @@ int shmdt(void *shmaddr) {
         if(shm_table[j].id == shmid) break;
     }
 
-    if(j == SHM_MAX) return -1; //correspondingshm segment global table me nahi mila
+    if(j == SHM_MAX) return -1; //corresponding shm segment global table me nahi mila
 
     //hm sirf page table mappings remove kar rahe hai
     if(unmap(p->pgdir, p->shm_maps[i].addr, shm_table[j].npages) < 0){
@@ -236,8 +237,8 @@ int shmdt(void *shmaddr) {
     
     p->shm_maps[i].used = 0; //process mapping slot ko free kr diya
     
-    // If the segment was marked for deletion and
-    // no process is attached anymore, free it.
+    //If the segment was marked for deletion and
+    //no process is attached anymore, free it.
     if(shm_table[j].refcnt == 0 && shm_table[j].marked_for_del){
         for(int k = 0; k < shm_table[j].npages; k++){
             if(shm_table[j].pages[k]){
@@ -267,17 +268,16 @@ int shmctl(int shmid,int cmd){
 
     // Find the shared-memory segment
     for(i = 0; i < SHM_MAX; i++){
-        if(shm_table[i].id == shmid)
+        if(shm_table[i].id == shmid) {
             break;
+        }
     }
 
     // Invalid shmid
-    if(i == SHM_MAX)
-        return -1;
+    if(i == SHM_MAX) return -1;
 
     // Currently support only IPC_RMID
-    if(cmd != IPC_RMID)
-        return -1;
+    if(cmd != IPC_RMID) return -1;
 
     // Mark the segment for deletion
     shm_table[i].marked_for_del = 1;
@@ -285,8 +285,7 @@ int shmctl(int shmid,int cmd){
 
     // If nobody is attached, we can delete it immediately
     if(shm_table[i].refcnt == 0){
-
-        // Free all physical pages
+        //Free all physical pages
         for(j = 0; j < shm_table[i].npages;j++){
             if(shm_table[i].pages[j]){
                 kfree(shm_table[i].pages[j]);
