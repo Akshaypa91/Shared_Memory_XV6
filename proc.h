@@ -37,10 +37,11 @@ enum procstate { UNUSED, EMBRYO, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
 
 struct shm_mapping {
-  int shmid;
-  uint addr;
-  int size;
-  int used;
+  int shmid;//which segment
+  uint addr;//user virtual address of the attach
+  int size;//segment size in bytes
+  int used;// slot in use?
+  int rdonly;//attached with SHM_RDONLY
 };
 
 // Per-process state

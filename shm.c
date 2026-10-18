@@ -1,307 +1,520 @@
+/*
+shmget-> create / look up a segment
+shmat-> map a segment into the callers address space
+shmdt -> unmap it again
+shmctl -> IPC_STAT / IPC_SET / IPC_RMID
+shminfo -> enumerate segments (used by the "ipcs" command)
+
+Physical pages of a segment are allocated once, at shmget() time, and are
+shared by every process that attaches it.  Because those pages are mapped
+into several page tables, they must NEVER be freed through freevm() /
+deallocuvm(). Every path that destroys an address space (exit, exec, failed
+fork) therefore calls shm_detach_all() first.
+*/
+
 #include "types.h"
 #include "defs.h"
 #include "param.h"
-#include "mmu.h" //get PGSIZE
+#include "mmu.h"
+#include "memlayout.h"
+#include "spinlock.h"
+#include "x86.h"
+#define XV6_KERNEL_SHM
 #include "shm.h"
 #include "proc.h"
-#include "memlayout.h"
-#define SHM_BASE 0x70000000 //dedicated shared-memory virtual-address region begins.
-#define SHM_SLOT_SIZE (SHM_MAX_PAGES * PGSIZE) //0x10000
 
-/*
-    Demonstration of layout
-    SHM_BASE
-    0x70000000
-        │
-        ├── slot 0: 64 KB
-        │
-    0x70010000
-        │
-        ├── slot 1: 64 KB
-        │
-    0x70020000
-        │
-        ├── slot 2: 64 KB
-        │
-        and so onnnn
+pte_t *walkpgdir(pde_t *pgdir, const void *va, int alloc);
 
-*/
-
-struct shm shm_table[SHM_MAX];
+static struct {
+  struct spinlock lock;
+  struct shm seg[SHM_MAX];
+  int next_seq; // bumped on every create; makes shmids unique
+} shmtab;
 
 void shminit(void) {
-    int i, j;
-    for(i = 0; i < SHM_MAX; i++){
-        shm_table[i].key = -1;
-        shm_table[i].id = -1;
-        shm_table[i].size = 0;
-        shm_table[i].npages = 0;
-        shm_table[i].refcnt = 0;
-        shm_table[i].mode = 0;
-
-        for(j = 0; j < SHM_MAX_PAGES; j++) {
-            shm_table[i].pages[j] = 0;
-        }
-    }
+  initlock(&shmtab.lock, "shm");
+  memset(shmtab.seg, 0, sizeof(shmtab.seg));
+  shmtab.next_seq = 0;
 }
 
-int shmget_internal(int key, int size, int mode) {
-    int i, j;
-
-    //invalid size
-    if(size <= 0) return -1;
-
-    //calc no.of pages
-    int npages = (size + PGSIZE - 1) / PGSIZE;
-
-    //segment is too large
-    if(npages > SHM_MAX_PAGES) return -1;
-
-    //check key is already exists
-    for(i = 0; i < SHM_MAX; i++){
-        if(shm_table[i].key == key){
-            return shm_table[i].id;
-        }
-    }
-
-    //find free entry
-    for(i = 0; i < SHM_MAX; i++){
-        if(shm_table[i].key == -1) break;
-    }
-
-    //no free SHM slot
-    if(i == SHM_MAX) return -1;
-
-    //initialize SHM entry
-    shm_table[i].key = key;
-    shm_table[i].id = i;
-    shm_table[i].size = size;
-    shm_table[i].npages = npages;
-    shm_table[i].refcnt = 0;
-    shm_table[i].mode = mode;
-
-    //allocate physical pages
-    for(j = 0; j < npages; j++){
-        shm_table[i].pages[j] = kalloc(); //allocate one physical memory page and store is address
-
-        if(shm_table[i].pages[j] == 0){
-            //if kalloc is failed to allocate physical page
-            //Free already allocated pages
-            for(int k = 0; k < j; k++){
-                kfree(shm_table[i].pages[k]); //free physical memory page, jo physical pages pehle allocate kiye the unko release kar do
-                shm_table[i].pages[k] = 0; //physical page ko free karne ke bad us arr entry ko reset kr do
-            }
-
-            //Reset SHM entry
-            shm_table[i].key = -1;
-            shm_table[i].id = -1;
-            shm_table[i].size = 0;
-            shm_table[i].npages = 0;
-            shm_table[i].refcnt = 0;
-            shm_table[i].mode = 0;
-            return -1;
-        }
-        memset(shm_table[i].pages[j], 0, PGSIZE);//shared memory initially zero filled hoti hai
-    }
-    return shm_table[i].id;
+//Find a live segment by id
+static struct shm* seg_by_id(int shmid) {
+  //invalid
+  if(shmid < 0) return 0;
+  
+  struct shm *s = &shmtab.seg[shmid % SHM_MAX];
+  if(s->used && s->id == shmid){
+    return s; //return live segment id
+  }
+  return 0; //if id is stale or invalid
 }
 
-
-char *
-shmat(int shmid, void *shmaddr, int shmflg)
-{
-    int i;
-    int j;
-
-    //Find SHM segment
-    for(i = 0; i < SHM_MAX; i++){
-        if(shm_table[i].id == shmid) {
-            break;
-        }
+//Free the physical pages and recycle the slot.
+static void seg_destroy(struct shm *s) {
+  for(uint i = 0; i < s->npages; i++){
+    if(s->pages[i]) {
+      kfree(s->pages[i]);
     }
-
-    if(i == SHM_MAX){
-        cprintf("shmat: shmid %d not found\n", shmid);
-        return (char*)-1;
-    }
-
-    struct shm *shm = &shm_table[i];
-
-    //get current process
-    struct proc *p = myproc(); //returns process that called shmat()
-
-    uint base = SHM_BASE + (i * SHM_SLOT_SIZE); //decide where to map the shared memory
-    
-    // Find free mapping slot
-    int map_slot = -1;
-
-    for(i = 0; i < SHM_MAX; i++){
-        if(p->shm_maps[i].used == 0){
-            map_slot = i;
-            break;
-        }
-    }
-
-    if(map_slot == -1){
-        cprintf("shmat: no free mapping slot\n");
-        return (char*)-1;
-    }
-
-    // Map SHM pages
-    for(j = 0; j < shm->npages; j++){
-        uint va = base + j * PGSIZE;
-        //shm->pages[j] contains allocated physical page address
-        //we need PA for page table mapping from VA to PA
-        uint pa = V2P(shm->pages[j]);
-        if(mappages(p->pgdir, (char*)va, PGSIZE, pa,
-                    PTE_W | PTE_U) < 0){ //user process allow to access page or allow writing
-            cprintf("shmat: mappages failed for page %d\n", j);
-            return (char*)-1;
-        }
-    }
-
-    //Record mapping
-    //after actual page table mappings are created
-    p->shm_maps[map_slot].shmid = shmid;
-    p->shm_maps[map_slot].addr = base;
-    p->shm_maps[map_slot].size = shm->size;
-    p->shm_maps[map_slot].used = 1;
-
-    shm->refcnt++;
-
-    return (char*)base; //return virtual address
-    //if the page table mapping is failed When we get (char*)-1
+  }
+  memset(s, 0, sizeof(*s));
 }
 
+//Remove npages PTEs starting at va does NOT free physical pages
+//Ye physical pages ko free nahi karta
+static void unmap_pages(pde_t *pgdir, uint va, uint npages) {
+  for(uint i = 0; i < npages; i++){
+    //walkpgdir() corresponding page-table entry (PTE) ka pointer deta hai
+    //last 0 means agar page-table structure missing ho, toh naya allocate mat karo
+    pte_t *pte = walkpgdir(pgdir, (char*)(va + i*PGSIZE), 0); //4096 decimal = 0x1000 hexadecimal
+    if(pte && (*pte & PTE_P)) { //PTE ka present bit set hai
+      *pte = 0; //PTE clear karke mapping hata do
+    }
+  }
+}
 
-pte_t *walkpgdir(pde_t *pgdir, const char *va, int alloc);
+//Map every page of s at va.  On failure nothing stays mapped
+//iska kaam segment ke saare physical pages ko process ke virtual address space mein map karna hai.
+static int map_pages(pde_t *pgdir, uint va, struct shm *s, int perm) {
+  for(uint i = 0; i < s->npages; i++){
+    if(mappages(pgdir, (char*)(va + i*PGSIZE), PGSIZE, V2P(s->pages[i]), perm) < 0){ //perm-> mapping permissions
+      //V2P(s->pages[i])-> kernel virtual pointer ko physical address mein convert karna
+      //s->pages[i] har attaching process ke liye naya physical page nahi hai. Ye segment ke same shared physical page ko refer karta hai
+      //if the mapping is failed-> so unmap allocated pages
+      unmap_pages(pgdir, va, i);
+      return -1; //for mapping is failure
+    }
+  }
+  return 0; //if mapping is sucessful
+}
 
-//remove npages virtual mappings
-int unmap(pde_t *pgdir, uint va, int npages) {
-    uint i; //i is for current virtual page ka address
+//Is [va, va+npages*PGSIZE) completely unused in this address space?
+static int range_free(struct proc *p, uint va, uint npages) {
+  if(va < SHM_BASE || va + npages*PGSIZE > SHM_TOP || va + npages*PGSIZE < va){
+    return 0;
+  }
+  for(uint i = 0; i < npages; i++){
+    pte_t *pte = walkpgdir(p->pgdir, (char*)(va + i*PGSIZE), 0);
+    if(pte && (*pte & PTE_P)) {
+      return 0;
+    }
+  }
+  return 1;
+}
 
-    //check whether va page ke exact st address pr hai ya nahi
-    if(va % PGSIZE != 0) return -1;
-
-    for(i = va; i < va+npages*PGSIZE; i += PGSIZE) {
-        pte_t *pte; //virtual page ki page table entry ka address, mmu.h, pte_t=unit
-        pte = walkpgdir(pgdir, (char*)i, 0); //3rd argument alloc hai. sirf existing page table dhundo
-        //why not 1 => page table nahi mila to naya page table banayega but lekin hm unmap kr rahe hai.
-        //walkpgdir hume PTE ka address return karta hai
-
-        //check pte va present or not
-        if(pte == 0) return -1;
-
-        //check pte value and present bit
-        if((*pte & PTE_P) == 0) return -1; 
-        //PTE_P --> kya ye virtual page currently physical memory page se mapped hai?
-
-        *pte = 0; //sirf VA to PA wali mapping remove karta hai. ue kfree() nahi karta
+//First-fit search for a free virtual range in the shared-memory window.
+static uint find_va(struct proc *p, uint npages) {
+  for(uint va = SHM_BASE; va + npages*PGSIZE <= SHM_TOP; va += PGSIZE){
+    if(range_free(p, va, npages)) {
+      return va;
     }
     return 0;
+  }
 }
 
+//shmget 1st system call
+int shmget(int key, int size, int flags) {
+  struct shm *s;
+  int i;
 
-//shmdt
+  acquire(&shmtab.lock);
+
+  // Look for an existing not-being-removed segment with this key.
+  if(key != IPC_PRIVATE){
+    for(i = 0; i < SHM_MAX; i++){
+      s = &shmtab.seg[i];
+      if(s->used && !s->marked_for_del && s->key == key){
+        //Agar IPC_CREAT aur IPC_EXCL dono set hain,
+        //aur segment pehle se exist karta hai, toh operation fail hota hai
+        if((flags & IPC_CREAT) && (flags & IPC_EXCL)) {
+          release(&shmtab.lock);
+          return -1;
+        }
+        if(size > 0 && (uint)size > s->size) { //Agar caller existing segment se zyada size maangta hai, to fail
+          release(&shmtab.lock);
+          return -1;
+        }
+        int id = s->id; //Lock release karne se pehle ID copy kar li,
+        //taaki baad mein lock ke bina table entry ko dobara access na karna pade
+        release(&shmtab.lock);
+        return id;
+      }
+    }
+    //IPC_CREAT set nhi hai To function naya segment create nahi karega
+    if(!(flags & IPC_CREAT)) {
+      release(&shmtab.lock);
+      return -1;
+    }
+  }
+
+  //Create a new segment.
+  if(size <= 0) {
+    release(&shmtab.lock);
+    return -1;
+  }
+
+  uint npages = ((uint)size + PGSIZE - 1) / PGSIZE;
+
+  if(npages > SHM_MAX_PAGES){ //SHM_MAX_PAGES ki limit exceed 16*4=64KB 
+    release(&shmtab.lock);
+    return -1;  
+  }
+
+  //find free slot 
+  for(i = 0; i < SHM_MAX; i++) {
+    if(!shmtab.seg[i].used) {
+      break;
+    }
+  }
+
+  if(i == SHM_MAX) {
+    release(&shmtab.lock);
+    return -1;
+  }
+
+  s = &shmtab.seg[i]; //s ab selected slot ko point karta hai
+  memset(s, 0, sizeof(*s)); //memset() us descriptor ko clean state mein initialize karta hai
+  //allocate physica pages
+  for(uint j = 0; j < npages; j++){
+    s->pages[j] = kalloc(); //ek physical page allocate karta hai
+
+    if(s->pages[j] == 0){
+      for(uint k = 0; k < j; k++) {
+        //allocation failure par pehle allocate hue pages free karta hai
+        kfree(s->pages[k]);
+      }
+      memset(s, 0, sizeof(*s)); //har page ko zero se filled karta hai
+      release(&shmtab.lock);
+      return -1;
+    }
+    memset(s->pages[j], 0, PGSIZE); //new segments start zero-filled
+  }
+
+  s->used = 1;
+  // id % SHM_MAX == slot, id / SHM_MAX == generation-> a recycled slot never
+  //hands out the same shmid twice, so stale ids are detected
+  s->id = i + SHM_MAX * (++shmtab.next_seq); //unique segment identifier
+  s->key = key; //segment key
+  s->size = size; //requested size bytes
+  s->npages = npages; //allocated physical pages cnt
+  s->mode = flags & SHM_MODE_MASK; //permission bits
+  s->cpid = myproc() ? myproc()->pid : 0; //creator process PID, agar current process available hai
+  s->ctime = ticks; //creation time represented by kernel ticks
+  //Kernel ticks-> kernel ke start hone ke baad se count hue timer interrupts/ticks
+  //Why we need kernal ticks-> for time trak 
+  {
+    int id = s->id;
+    release(&shmtab.lock);
+    return id;
+  }
+}
+
+char* shmat(int shmid, void *shmaddr, int shmflg) {
+  struct proc *p = myproc(); //current running process ka struct proc pointer deta hai
+  //Ye zaroori hai kyunki har process ka apna page directory aur virtual address space hota hai,
+  //Shared physical pages ko isi process ke page table mein map karna hai.
+  struct shm *s; //baad mein shmid se mila shared-memory segment store hoga
+  struct shm_mapping *m = 0; //current process ke mapping records me available slot ko point karega
+  uint va; //shared memory ka starting virtual address
+  int i; //slot/page index
+  int perm; //page table permissions
+
+  //check segment is valid or not
+  acquire(&shmtab.lock); //aquire lock
+  //if segment is not valid return char, and then release lock
+  if((s = seg_by_id(shmid)) == 0) {
+    release(&shmtab.lock);
+    return (char*)-1;
+  }
+
+  //find free slot in process mapping table
+  for(i = 0; i < SHM_MAX; i++) {
+    if(!p->shm_maps[i].used){
+      m = &p->shm_maps[i]; //m ko us free slot ka address milta hai jaha attachment ki details store hongi
+      break;
+    }
+  } 
+  
+  //if the slots is occupied then function fail hoga
+  if(m == 0) { //too many attaches
+    release(&shmtab.lock);
+    return (char*)-1;  
+  }
+
+  //set page permission
+  if(shmflg & SHM_RDONLY) { //read permission
+    perm = PTE_U; //user process access kr sakte ho
+  }
+  else { //read write permission
+    perm = PTE_U | PTE_W; //PTE_W-> write kr sakte ho
+  }
+
+  if(shmaddr == 0){ //shmaddr=0 hai to caller ne prefered address specify nhi kiya
+    //The kernel chooses the address.
+    //search enough consecutive free pages range,
+    //if find_va failed then return 0 and attachment fail hota hai
+    if((va = find_va(p, s->npages)) == 0) {
+        release(&shmtab.lock);
+        return (char*)-1;
+    }
+  }
+  else { //caller ne address diya hai
+    va = (uint)shmaddr; //pointer to integer form me store kiya
+    if(shmflg & SHM_RND) { //SHM_RND set hai to page boundry tak round down karo
+      va = PGROUNDDOWN(va);
+    }
+    //adress page not aligned or required virtual address range not free
+    if(va % PGSIZE != 0 || !range_free(p, va, s->npages)){
+      release(&shmtab.lock);
+      return (char*)-1;
+    }
+  }
+
+  //mapping
+  //map_pages() segment ke existing physical pages ko calling process ke
+  //page directory p->pgdir mein map karta hai.
+  if(map_pages(p->pgdir, va, s, perm) < 0) {
+    //Agar mapping fail ho, toh helper pehle se mapped pages ki mappings
+    //rollback karta hai. shmat() phir fail path par jaata hai.
+    release(&shmtab.lock);
+    return (char*)-1;
+  }
+
+  //Mapping successful hone ke baad attachment record save hota hai
+  m->used   = 1; //slot occupied
+  m->shmid  = shmid; //which segment attached
+  m->addr   = va; //mapping starting va
+  m->size   = s->size; //segment size
+  m->rdonly = (shmflg & SHM_RDONLY) ? 1 : 0; //check attachment is read only or not?
+  
+  //update reference count and then return address
+  s->refcnt++; //seg active attachment cnt
+  s->lpid  = p->pid; //latest attaching process PID
+  s->atime = ticks; //last attachement time, kernal ticks
+  release(&shmtab.lock); //lock release
+  return (char*)va; //return region starting address to caller
+}
+
 int shmdt(void *shmaddr) {
-    
-    struct proc *p = myproc(); //current process ka record deta hai
-    int i; //fir current process mapping index
+  struct proc *p = myproc(); //current process
+  struct shm_mapping *m = 0; //processs ke mapping table me matching attachment ka pointer
+  struct shm *s; //attached shared memory segment ka pointer
+  int i;
 
-    //shm_maps me sirf current process ki mapping ki infornamtion hai.
-    //but actual shared-memory information shm_table[] main hai.
+  acquire(&shmtab.lock); //ek time par sirf ek process us table ko safely modify kar sake
+  //find attchment in mappign table
+  for(i = 0; i < SHM_MAX; i++) {
+  //check attchement is active and match address
+    if(p->shm_maps[i].used && p->shm_maps[i].addr == (uint)shmaddr){
+      m = &p->shm_maps[i];
+      break;
+    }
+  }
+  
+  //if not get any matching attchment
+  if(m == 0){
+    release(&shmtab.lock);
+    return -1; //not the start of an attach
+  }
 
-    //search shm address 
-    for(i = 0; i < SHM_MAX; i++) {
-        if(p->shm_maps[i].used && p->shm_maps[i].addr == (uint)shmaddr) {
-            break;
-        }
+  //
+  s = seg_by_id(m->shmid);//Mapping record me stored shmid se segment find hota hai
+  //Agar segment nahi milta, to implementation panic() karti hai
+  //kyunki mapping record aur segment table ke beech inconsistency hai.
+  if(s == 0) {
+    panic("shmdt: attached segment vanished");
+  }
+
+  //ye current process ke page table se shared-memory mappings remove karta hai
+  //physical pages ko directly free nahi karta.
+  unmap_pages(p->pgdir, m->addr, s->npages);
+  //sirf page-table entry clear karne ke baad CPU ke TLB mein purani
+  //translation cached reh sakti hai. lcr3() page-directory base register 
+  //ko reload karta hai aur is xv6 setup mein stale TLB translations flush
+  //karne mein madad karta hai.
+  lcr3(V2P(p->pgdir)); //flush stale TLB entries
+  m->used = 0; //mark mapping record as a free
+
+  //reference cnt decrement and delection
+  s->refcnt--;
+  s->lpid = p->pid;
+  s->dtime = ticks;
+  //when refcnt is zero and mark for delection 
+  if(s->refcnt == 0 && s->marked_for_del) {
+     seg_destroy(s); //physical pages free karta hai aur segment descriptor reset karta hai
+  }
+
+  release(&shmtab.lock); //lock release
+  return 0; //successful detach
+}
+
+int shmctl(int shmid, int cmd, struct shmid_ds *buf) {
+  struct shm *s; //internal kernel segment pointer
+  int r = 0; //operation result, initially zero->success
+
+  //lock acquire and find segment if fail then rrturn -1
+  acquire(&shmtab.lock);
+  if((s = seg_by_id(shmid)) == 0){
+    release(&shmtab.lock);
+    return -1;
+  }
+
+  switch(cmd) {
+    //read segment info
+    //kernel ke internal segment metadata ko buf structure me copy karna
+    case IPC_STAT:
+      if(buf == 0){ //destination pointer not valid
+        r = -1; //mark as a failed
+        break;
+      }
+      buf->shm_perm.key = s->key;
+      buf->shm_perm.mode = s->mode | (s->marked_for_del ? SHM_DEST : 0);
+      buf->shm_segsz = s->size;
+      buf->shm_npages = s->npages;
+      buf->shm_cpid = s->cpid;
+      buf->shm_lpid = s->lpid;
+      buf->shm_nattch = s->refcnt;
+      buf->shm_atime = s->atime;
+      buf->shm_dtime = s->dtime;
+      buf->shm_ctime = s->ctime;
+      break;
+
+    //permission bits change karna
+    case IPC_SET:
+      if(buf == 0){
+        r = -1;
+        break;
+      }
+      s->mode = buf->shm_perm.mode & SHM_MODE_MASK; //bitwise AND se sirf allowed permission bits retain hote hain. isse unrelated flag bits accidentally mode mein store nahi hote.
+      s->ctime = ticks; //metadata update time record
+      break;
+
+    //mark segment for deletion
+    case IPC_RMID:
+      //Hide key immediately.
+      //free pages after last process detaches.
+      s->marked_for_del = 1;
+      s->ctime = ticks;
+      if(s->refcnt == 0){ //if not active any process you can free phycal pages
+        seg_destroy(s);
+      }
+      break;
+
+    default:
+      r = -1;
+      break;
+  }
+  release(&shmtab.lock);
+  return r;
+}
+
+//Report table slot "slot" for "ipcs". Returns the shmid, -1 if the slot is
+//empty, -2 if "slot" is out of range.
+int shminfo(int slot, struct shmid_ds *buf) {
+  //slot-> shared memory table index
+  struct shm *s; //selected table entry pointer
+  int id; //temporarily store segment ID
+
+  //check slot range
+  if(slot < 0 || slot >= SHM_MAX) {
+    return -2; // -2 mean slot out of range
+  }
+
+  //check slot is occupied or not
+  acquire(&shmtab.lock);
+  //lock ko shmctl() call karne se pehle release kyun karte hain?
+  //agar shminfo() wahi lock hold karke shmctl() call kare
+  //to same CPU spinlock dobara acquire karne ki koshish karega
+  //shmctl() khud shmtab.lock acquire karta hai
+  s = &shmtab.seg[slot]; //requested slot ka pointer
+  if(s->used == 0){ //slot empty
+    release(&shmtab.lock);
+    return -1;
+  }
+
+  id = s->id; //copy segment ID from slot
+  release(&shmtab.lock);
+  if(shmctl(id, IPC_STAT, buf) < 0) { //fill metadata un buf
+    return -1; //failed
+  }
+  return id; //if success then return segment ID
+}
+
+//fork()-> child gets same attaches at the same addresses
+//child process shared memory inherit karta hai
+int shm_fork(struct proc *parent, struct proc *child){
+  int i;
+
+  acquire(&shmtab.lock);
+  for(i = 0; i < SHM_MAX; i++){
+    struct shm_mapping *pm = &parent->shm_maps[i];
+
+    if(!pm->used) continue; //if parent slot not active
+
+    struct shm *s = seg_by_id(pm->shmid);
+    if(s == 0) {
+      panic("shm_fork: segment vanished");
     }
 
-    if(i == SHM_MAX) return -1; //for invalid address
-
-    int shmid = p->shm_maps[i].shmid; //get user address matched shmid
-
-    int j; //global shm table index
-    for(j = 0; j < SHM_MAX; j++) {
-        if(shm_table[j].id == shmid) break;
+    int perm;
+    if(pm->rdonly == 1){
+      perm = PTE_U;
     }
-
-    if(j == SHM_MAX) return -1; //corresponding shm segment global table me nahi mila
-
-    //hm sirf page table mappings remove kar rahe hai
-    if(unmap(p->pgdir, p->shm_maps[i].addr, shm_table[j].npages) < 0){
-        return -1;
+    else {
+      perm = PTE_U | PTE_W;
     }
-    if(shm_table[j].refcnt > 0) shm_table[j].refcnt--; //refcnt-- se physical mapping remove nahi hoti
     
-    p->shm_maps[i].used = 0; //process mapping slot ko free kr diya
-    
-    //If the segment was marked for deletion and
-    //no process is attached anymore, free it.
-    if(shm_table[j].refcnt == 0 && shm_table[j].marked_for_del){
-        for(int k = 0; k < shm_table[j].npages; k++){
-            if(shm_table[j].pages[k]){
-                kfree(shm_table[j].pages[k]);
-                shm_table[j].pages[k] = 0;
-            }
-        }
-
-        // Reset SHM table entry
-        shm_table[j].key = -1;
-        shm_table[j].id = -1;
-        shm_table[j].size = 0;
-        shm_table[j].npages = 0;
-        shm_table[j].refcnt = 0;
-        shm_table[j].mode = 0;
-        shm_table[j].marked_for_del = 0;
+    //child ke page table mein map karna
+    if(map_pages(child->pgdir, pm->addr, s, perm) < 0){
+      release(&shmtab.lock);
+      return -1; //caller runs shm_detach_all(child) to undo the rest
     }
-        
-    return 0;
+    child->shm_maps[i] = *pm; //copy mapping record
+    s->refcnt++;
+  }
+  release(&shmtab.lock);
+  return 0;
+}
+
+//detach everything "p" has attached, in page table "pgdir". Called from
+//exit(), exec() and a failed fork() just before the address space is freed.
+void shm_detach_all(struct proc *p, pde_t *pgdir) {
+  // p-> jis process ke attachment records clean karne hain
+  //pgdir-> jis page directory se shared-memory mappings remove karni hain
+
+  //IMP-> ithe pgdir parameter vegla pass kela ahe. function pratyek p->pgdir
+  // use nahi karat, but kahi cases madhe jya page table la clean karaych
+  //ahe, te process chya current pgdir pasun vegla asu shakto.
+
+  int i;
+  acquire(&shmtab.lock);
+  for(i = 0; i < SHM_MAX; i++){
+    struct shm_mapping *m = &p->shm_maps[i]; //current slot ko point karta hai.
+
+    if(m->used == 0) continue;
+
+    //find segment
+    struct shm *s = seg_by_id(m->shmid);
+    if(s == 0) { //if segment not found then kernal panic
+      panic("shm_detach_all: segment vanished");
+    }
     
+    //clean mapping and ref count
+    //remove shared memory mapping from specified pagre directory
+    unmap_pages(pgdir, m->addr, s->npages);
+    m->used = 0; //process attachment record free
+    s->refcnt--; //active attachments cnt decrement
+    s->lpid  = p->pid; //last detaching process PID
+    s->dtime = ticks; //detach time
+
+    //agar koi attachment nahi bacha aur segment deletion ke liye mark hua
+    //hai, tab seg_destroy() physical pages free karta hai
+    if(s->refcnt == 0 && s->marked_for_del) {
+      seg_destroy(s);
+    }
+  }
+  release(&shmtab.lock); //release shmtab lock
 }
 
 
 
-int shmctl(int shmid,int cmd){
-    int i, j;
-
-    // Find the shared-memory segment
-    for(i = 0; i < SHM_MAX; i++){
-        if(shm_table[i].id == shmid) {
-            break;
-        }
-    }
-
-    // Invalid shmid
-    if(i == SHM_MAX) return -1;
-
-    // Currently support only IPC_RMID
-    if(cmd != IPC_RMID) return -1;
-
-    // Mark the segment for deletion
-    shm_table[i].marked_for_del = 1;
-    // cprintf("refcnt: %d\n", shm_table[i].refcnt);
-
-    // If nobody is attached, we can delete it immediately
-    if(shm_table[i].refcnt == 0){
-        //Free all physical pages
-        for(j = 0; j < shm_table[i].npages;j++){
-            if(shm_table[i].pages[j]){
-                kfree(shm_table[i].pages[j]);
-                shm_table[i].pages[j] = 0;
-            }
-        }
-
-        // Reset SHM table entry
-        shm_table[i].key = -1;
-        shm_table[i].id = -1;
-        shm_table[i].size = 0;
-        shm_table[i].npages = 0;
-        shm_table[i].refcnt = 0;
-        shm_table[i].mode = 0;
-        shm_table[i].marked_for_del = 0;
-    }
-
-    return 0;
-}
+//exec() ke case me old page directory ko clean karna hota hai, new ko nahi.
