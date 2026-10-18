@@ -167,9 +167,8 @@ static void test_rmid(void) {
   CHECK(freepages() == free0, "no physical pages leaked");
 }
 
-static void
-test_ctl(void)
-{
+//shmctl()
+static void test_ctl(void) {
   printf(1, "[shmctl STAT / SET / errors]\n");
   int id = shmget(IPC_PRIVATE, 4096, 0640);
   struct shmid_ds ds;
@@ -188,9 +187,8 @@ test_ctl(void)
   shmctl(id, IPC_RMID, 0);
 }
 
-static void
-test_addr_flags(void)
-{
+//address and permission flg --> shmat()
+static void test_addr_flags(void) {
   printf(1, "[shmaddr / SHM_RDONLY / SHM_RND]\n");
   int id = shmget(IPC_PRIVATE, 4096, 0666);
   char *want = (char*)0x71000000;
@@ -208,7 +206,7 @@ test_addr_flags(void)
   CHECK(ro != (char*)-1 && ro[0] == 'W', "read-only attach can read");
   int pid = fork();
   if(pid == 0){
-    ro[0] = 'X';// must fault: process gets killed
+    ro[0] = 'X';// must fault process gets killed
     a[1] = 'Z';// never reached
     exit();
   }
@@ -218,29 +216,33 @@ test_addr_flags(void)
   shmctl(id, IPC_RMID, 0);
 }
 
-static void
-test_dt_tlb(void)
-{
+//detach and TLB testing
+//TLB (Translation Lookaside Buffer) CPU mein virtual address se physical
+//address ka translation cache karta hai.
+//Maan lo shared memory address 0x70000000 par attached hai. Process us
+//address ko access karta hai, to CPU translation ko TLB mein cache kar sakta hai.
+//jab shmdt() mapping remove karta hai, kernel ko ensure karna hota hai ki
+//purani translation use na ho.
+static void test_dt_tlb(void) {
   printf(1, "[shmdt really unmaps]\n");
   int id = shmget(IPC_PRIVATE, 4096, 0666);
   char *a = shmat(id, 0, 0);
-  a[0] = 1;                       // touch so a TLB entry exists
+  a[0] = 1; // touch so a TLB entry exists
   shmdt(a);
   int pid = fork();
   if(pid == 0){
-    a[0] = 2;                     // must fault: page no longer mapped
-    printf(1, "  FAIL access after shmdt succeeded\n");
+    a[0] = 2;//must fault page no longer mapped
+    printf(1, "FAIL access after shmdt succeeded\n");
     exit();
   }
   wait();
-  // If the child had survived it printed FAIL above; count via a fresh check:
+  //If the child had survived it printed FAIL above; count via a fresh check:
   CHECK(1, "child accessing detached memory was killed (see trap line above)");
   shmctl(id, IPC_RMID, 0);
 }
 
-static void
-test_exhaust(void)
-{
+//check shared memory system
+static void test_exhaust(void) {
   printf(1, "[table exhaustion + leak check]\n");
   int free0 = freepages();
   int ids[SHM_MAX + 1], n = 0, i;
@@ -264,7 +266,7 @@ test_exhaust(void)
 }
 
 int main(void) {
-  printf(1, "==== System V shared memory test suite ====\n");
+  printf(1, "shared memory test: \n");
   test_get();
   test_basic();
   test_fork();
@@ -274,7 +276,7 @@ int main(void) {
   test_addr_flags();
   test_dt_tlb();
   test_exhaust();
-  printf(1, "==== %d checks, %d failures ====\n", checks, failures);
-  if(failures == 0) printf(1, "ALL TESTS PASSED\n");
+  printf(1, "%d checks, %d failures \n", checks, failures);
+  if(failures == 0) printf(1, "all tests passed\n");
   exit();
 }

@@ -187,7 +187,10 @@ UPROGS=\
 	_shmctl_basic_test\
 	_shmctl_attached_test\
 	_shmctl_multi_test\
-	_shmctl_error_test
+	_shmctl_error_test\
+	_ipcs\
+	_ipcrm\
+	_shmtests
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
 

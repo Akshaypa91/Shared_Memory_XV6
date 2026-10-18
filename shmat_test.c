@@ -1,6 +1,7 @@
 #include "types.h"
 #include "stat.h"
 #include "user.h"
+#include "shm.h"
 
 int
 main(void)
@@ -10,7 +11,7 @@ main(void)
 
     printf(1, "creating shared memory\n");
 
-    shmid = shmget(100, 4096, 0);
+    shmid = shmget(100, 4096, 0666|IPC_CREAT);
 
     printf(1, "shmid = %d\n", shmid);
 

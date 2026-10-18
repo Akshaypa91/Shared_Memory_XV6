@@ -2,7 +2,7 @@
 #include "stat.h"
 #include "user.h"
 
-#define IPC_RMID 0
+#include "shm.h"
 
 int
 main(void)
@@ -14,7 +14,7 @@ char *parent_addr;
 
 printf(1, "=== SHMCTL MULTI-PROCESS TEST ===\n");
 
-shmid = shmget(100, 4096, 0666);
+shmid = shmget(100, 4096, 0666|IPC_CREAT);
 
 if(shmid < 0){
     printf(1, "shmget failed\n");
@@ -78,7 +78,7 @@ sleep(5);
  */
 printf(1, "parent calling shmctl(IPC_RMID)\n");
 
-if(shmctl(shmid, IPC_RMID) < 0){
+if(shmctl(shmid, IPC_RMID, 0) < 0){
     printf(1, "parent shmctl failed\n");
     exit();
 }

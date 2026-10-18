@@ -2,7 +2,7 @@
 #include "stat.h"
 #include "user.h"
 
-#define IPC_RMID 0
+#include "shm.h"
 
 int
 main(void)
@@ -17,7 +17,7 @@ printf(1, "=== SHMCTL ERROR TEST ===\n");
  */
 printf(1, "testing invalid shmid\n");
 
-if(shmctl(999, IPC_RMID) < 0)
+if(shmctl(999, IPC_RMID, 0) < 0)
     printf(1, "invalid shmid correctly rejected\n");
 else
     printf(1, "ERROR: invalid shmid accepted\n");
@@ -25,7 +25,7 @@ else
 /*
  * Create a valid segment for the invalid-command test.
  */
-shmid = shmget(200, 4096, 0666);
+shmid = shmget(200, 4096, 0666|IPC_CREAT);
 
 if(shmid < 0){
     printf(1, "shmget failed\n");
@@ -39,7 +39,7 @@ printf(1, "created SHM: shmid = %d\n", shmid);
  */
 printf(1, "testing invalid command\n");
 
-if(shmctl(shmid, 999) < 0)
+if(shmctl(shmid, 999, 0) < 0)
     printf(1, "invalid command correctly rejected\n");
 else
     printf(1, "ERROR: invalid command accepted\n");
@@ -47,7 +47,7 @@ else
 /*
  * Clean up the valid segment.
  */
-if(shmctl(shmid, IPC_RMID) < 0)
+if(shmctl(shmid, IPC_RMID, 0) < 0)
     printf(1, "cleanup failed\n");
 else
     printf(1, "cleanup successful\n");

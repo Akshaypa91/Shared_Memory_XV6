@@ -2,7 +2,7 @@
 #include "stat.h"
 #include "user.h"
 
-#define IPC_RMID 0
+#include "shm.h"
 
 int
 main(void)
@@ -11,9 +11,9 @@ int shmid;
 char *addr;
 
 
-printf(1, "SHMCTL ATTACHED TEST\n");
+printf(1, "=== SHMCTL ATTACHED TEST ===\n");
 
-shmid = shmget(100, 4096, 0666);
+shmid = shmget(100, 4096, 0666|IPC_CREAT);
 
 if(shmid < 0){
     printf(1, "shmget failed\n");
@@ -37,7 +37,7 @@ printf(1, "shared memory value = %c\n", *addr);
 
 printf(1, "calling shmctl(IPC_RMID)\n");
 
-if(shmctl(shmid, IPC_RMID) < 0){
+if(shmctl(shmid, IPC_RMID, 0) < 0){
     printf(1, "shmctl failed\n");
     exit();
 }

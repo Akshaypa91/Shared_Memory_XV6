@@ -1,11 +1,12 @@
 #include "types.h"
 #include "stat.h"
 #include "user.h"
+#include "shm.h"
 
 int main(void){
 
     write(1, "Creating shared memory\n", 24);
-    int id = shmget(100, 4096, 0666);
+    int id = shmget(100, 4096, 0666|IPC_CREAT);
     printf(1, "shmid: %d\n", id);
 
     if(id < 0){
