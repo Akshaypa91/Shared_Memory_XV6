@@ -200,10 +200,27 @@ fork(void)
   }
   np->sz = curproc->sz;
   np->parent = curproc;
-  *np->tf = *curproc->tf;
+  *np->tf = *curproc->tf; //copy parent registers
 
-  // Clear %eax so that fork returns 0 in the child.
-  np->tf->eax = 0;
+  // System V: a forked child inherits its parents shared memory attaches.
+  //curproc = parent process
+  //np = naya child process
+  //shm_fork()-> parent ki active shared-memory mappings child ke page table mein banata hai
+  //shm_fork()-> child ke liye same shared physical pages ko same va par map karta hai
+  if(shm_fork(curproc, np) < 0){
+    //partial shared memory mappings clean karna
+    shm_detach_all(np, np->pgdir);
+    freevm(np->pgdir); //child ka page table aur private memory free karna;
+    //Shared mappings pehle remove kar di gayi hain, isliye freevm()
+    //un shared physical pages ko galti se free nahi karega.
+    kfree(np->kstack); //free kernal stack
+    np->kstack = 0; //pointer zero kiya jata hai taaki woh freed memory ko point na kare
+    np->state = UNUSED; //process table slot ko free karna
+    return -1; //child creation failed
+  }
+
+  //Clear %eax so that fork returns 0 in the child.
+  np->tf->eax = 0; //successfully forked
 
   for(i = 0; i < NOFILE; i++)
     if(curproc->ofile[i])
@@ -235,6 +252,10 @@ exit(void)
 
   if(curproc == initproc)
     panic("init exiting");
+
+  // Drop all shared-memory attaches *before* the page table is torn down,
+  // otherwise freevm() would free the shared physical pages.
+  shm_detach_all(curproc, curproc->pgdir);
 
   // Close all open files.
   for(fd = 0; fd < NOFILE; fd++){
