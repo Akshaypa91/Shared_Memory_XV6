@@ -107,6 +107,8 @@ extern int sys_shmget(void);
 extern int sys_shmat(void);
 extern int sys_shmdt(void);
 extern int sys_shmctl(void);
+extern int sys_shminfo(void);
+extern int sys_freepages(void);
 static int (*syscalls[])(void) = {
 [SYS_fork]    sys_fork,
 [SYS_exit]    sys_exit,
@@ -133,6 +135,8 @@ static int (*syscalls[])(void) = {
 [SYS_shmat] sys_shmat,
 [SYS_shmdt] sys_shmdt,
 [SYS_shmctl] sys_shmctl,
+[SYS_shminfo] sys_shminfo,
+[SYS_freepages] sys_freepages,
 };
 
 void
