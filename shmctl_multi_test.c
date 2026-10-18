@@ -4,9 +4,9 @@
 #include "shm.h"
 
 int main(void) {
-int shmid;
-int pid;
-char *parent_addr;
+    int shmid;
+    int pid;
+    char *parent_addr;
 
 
     printf(1, "shmctl MULTI process tests:\n");
@@ -54,9 +54,9 @@ char *parent_addr;
         exit();
     }
 
-    //Give the child time to attach.
+    //Give the child time to attach
     sleep(5);
-    //Parent and child should both be attached here.
+    //Parent and child should both be attached here
     printf(1, "parent calling shmctl(IPC_RMID)\n");
     if(shmctl(shmid, IPC_RMID, 0) < 0){
         printf(1, "parent shmctl failed\n");
