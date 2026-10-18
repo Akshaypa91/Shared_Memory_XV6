@@ -107,8 +107,8 @@ static uint find_va(struct proc *p, uint npages) {
     if(range_free(p, va, npages)) {
       return va;
     }
-    return 0;
   }
+  return 0;
 }
 
 //shmget 1st system call
