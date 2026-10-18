@@ -1,5 +1,4 @@
-// shmtests -- regression suite for System V shared memory in xv6.
-// Run:  $ shmtests
+//shmtests--> regression suite for sys v shared memory in xv6
 #include "types.h"
 #include "stat.h"
 #include "user.h"
@@ -7,22 +6,28 @@
 
 static int failures, checks;
 
-#define CHECK(cond, msg) do { checks++; \
-  if(cond){ printf(1, "  ok   %s\n", msg); } \
-  else    { failures++; printf(1, "  FAIL %s  (line %d)\n", msg, __LINE__); } } while(0)
-
-static int
-nattch(int id)
-{
+//print every condition result
+#define CHECK(cond, msg) do { \
+  checks++; \
+  if(cond) { \
+    printf(1, "Ok: %s\n", msg); \
+  } else { \
+    failures++; \
+    printf(1, "Fail: %s\n", msg); \
+  } \
+} while(0)
+  
+//attachment cnt
+static int nattch(int id) {
   struct shmid_ds ds;
-  if(shmctl(id, IPC_STAT, &ds) < 0)
+  if(shmctl(id, IPC_STAT, &ds) < 0) {
     return -1;
+  }
   return ds.shm_nattch;
 }
 
-static void
-test_get(void)
-{
+//shmget semantics
+static void test_get(void) {
   printf(1, "[shmget semantics]\n");
   int a = shmget(0x100, 4096, IPC_CREAT | 0666);
   CHECK(a >= 0, "create with IPC_CREAT");
@@ -40,24 +45,28 @@ test_get(void)
   shmctl(a, IPC_RMID, 0); shmctl(p1, IPC_RMID, 0); shmctl(p2, IPC_RMID, 0);
 }
 
-static void
-test_basic(void)
-{
+//verify shared memory core behavior - attach, read, write, detach
+static void test_basic(void) {
   printf(1, "[attach / read / write / detach]\n");
-  int id = shmget(IPC_PRIVATE, 5000, 0666);   // 5000 bytes -> 2 pages
+  int id = shmget(IPC_PRIVATE, 5000, 0666);//5000 bytes->2 pages
   struct shmid_ds ds;
-  CHECK(shmctl(id, IPC_STAT, &ds) == 0 && ds.shm_npages == 2 && ds.shm_segsz == 5000,
-        "size rounds up to 2 pages");
+  CHECK(shmctl(id, IPC_STAT, &ds) == 0 && ds.shm_npages == 2 && ds.shm_segsz == 5000, "size rounds up to 2 pages");
+  
+  //shmat() and page alignment
   char *a = shmat(id, 0, 0);
   CHECK(a != (char*)-1, "shmat returns an address");
   CHECK((uint)a % 4096 == 0, "address is page aligned");
+
+  //check new segment zero filled
   int zero = 1;
   for(int i = 0; i < 2*4096; i++) if(a[i] != 0) zero = 0;
   CHECK(zero, "new segment is zero-filled");
+  //dono pages pr read write
   a[0] = 'x'; a[4096] = 'y'; a[8191] = 'z';
   CHECK(a[0] == 'x' && a[4096] == 'y' && a[8191] == 'z', "write/read across both pages");
   CHECK(nattch(id) == 1, "nattch == 1");
 
+  //in same process second attachment
   char *b = shmat(id, 0, 0);
   CHECK(b != (char*)-1 && b != a, "second attach in same process gets a new address");
   CHECK(b[0] == 'x' && b[8191] == 'z', "both attaches see the same memory");
@@ -73,11 +82,12 @@ test_basic(void)
   shmctl(id, IPC_RMID, 0);
 }
 
-static void
-test_fork(void)
-{
+//parent and child shared memory
+static void test_fork(void) {
   printf(1, "[fork inherits attaches, processes share memory]\n");
   int id = shmget(IPC_PRIVATE, 4096, 0666);
+  //volatile-> is variable ki value baar-baar memory se read karna,
+  //assume mat karna ki value change nahi hogi
   volatile char *a = shmat(id, 0, 0);
   a[0] = 'P';
   int pid = fork();
@@ -91,8 +101,9 @@ test_fork(void)
   CHECK(a[1] == 'C', "child's write visible to parent (inherited mapping)");
   CHECK(nattch(id) == 1, "child exit without shmdt dropped nattch");
 
-  // parent<->child ping through shared memory
-  a[2] = 0;
+  //parent<->child ping through shared memory
+  //do processes shared memory ke through ek-dusre ko signal bhejte hai like ping pong game
+  a[2] = 0; //synchronization signal
   pid = fork();
   if(pid == 0){
     while(a[2] != 1) sleep(1);
@@ -108,9 +119,10 @@ test_fork(void)
   shmctl(id, IPC_RMID, 0);
 }
 
-static void
-test_exit_exec(void)
-{
+//process exit and exec() cleannup
+//the main purpose of this test To check process shared memory ko detach kiye
+//bina terminate ho jaye, tab bhi kernal uski mapping clean kare
+static void test_exit_exec(void) {
   printf(1, "[exit / exec cleanup]\n");
   int free0 = freepages();
   int id = shmget(IPC_PRIVATE, 4096*3, 0666);
@@ -118,7 +130,7 @@ test_exit_exec(void)
   if(pid == 0){
     shmat(id, 0, 0);
     shmat(id, 0, 0);
-    exit();                       // two attaches, no shmdt
+    exit();// two attaches, no shmdt
   }
   wait();
   CHECK(nattch(id) == 0, "exit() detaches all attaches");
@@ -135,9 +147,8 @@ test_exit_exec(void)
   CHECK(freepages() == free0, "no physical pages leaked");
 }
 
-static void
-test_rmid(void)
-{
+//delete shared memory
+static void test_rmid(void) {
   printf(1, "[IPC_RMID semantics]\n");
   int free0 = freepages();
   int id = shmget(0x200, 4096, IPC_CREAT | 0666);
@@ -197,8 +208,8 @@ test_addr_flags(void)
   CHECK(ro != (char*)-1 && ro[0] == 'W', "read-only attach can read");
   int pid = fork();
   if(pid == 0){
-    ro[0] = 'X';                  // must fault: process gets killed
-    a[1] = 'Z';                   // never reached
+    ro[0] = 'X';// must fault: process gets killed
+    a[1] = 'Z';// never reached
     exit();
   }
   wait();
@@ -252,9 +263,7 @@ test_exhaust(void)
   CHECK(freepages() == free0, "no leaks at end");
 }
 
-int
-main(void)
-{
+int main(void) {
   printf(1, "==== System V shared memory test suite ====\n");
   test_get();
   test_basic();
