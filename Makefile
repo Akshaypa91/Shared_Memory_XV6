@@ -190,7 +190,8 @@ UPROGS=\
 	_shmctl_error_test\
 	_ipcs\
 	_ipcrm\
-	_shmtests
+	_shmtests\
+	_shm_table_test
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
 
