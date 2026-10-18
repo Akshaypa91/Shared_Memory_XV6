@@ -11,9 +11,17 @@ struct stat;
 struct superblock;
 
 //shm.c
-void shminit(void);
-int shmget_internal(int key, int size, int mode);
-int shmctl(int shmid,int cmd);
+struct proc;
+struct shmid_ds;
+void            shminit(void);
+int             shmget(int key, int size, int flags);
+char*           shmat(int shmid, void *shmaddr, int shmflg);
+int             shmdt(void *shmaddr);
+int             shmctl(int shmid, int cmd, struct shmid_ds *buf);
+int             shminfo(int slot, struct shmid_ds *buf);
+int             shm_fork(struct proc *parent, struct proc *child);
+void            shm_detach_all(struct proc *p, pde_t *pgdir);
+int             kfreepages(void);
 
 // bio.c
 void            binit(void);
