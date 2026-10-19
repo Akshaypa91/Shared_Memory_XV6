@@ -135,19 +135,20 @@ void run_get(struct get_case *t) {
   }
   id = shmget(t->key, t->size, t->flags);
   verdict(id >= 0, t->expected);
-  if(id >= 0) shmctl(id, IPC_RMID, 0);
-  if(pre >= 0) shmctl(pre, IPC_RMID, 0);
+  if(id >= 0) {
+    shmctl(id, IPC_RMID, 0);
+  }
+  if(pre >= 0) {
+    shmctl(pre, IPC_RMID, 0);
+  }
 }
 
 
-
-
-
 int main(){
-    printf(1,"running tests of shmget\n");
-    for(int i = 0; i < ((int)sizeof(get_cases) / sizeof(get_cases[0])) ; i++)
-        run_get(&get_cases[i]);
-
-
-    exit();
+  printf(1,"running tests of shmget\n");
+  int tmp = sizeof(get_cases) / sizeof(get_cases[0]);
+  for(int i = 0; i < tmp; i++) {
+    run_get(&get_cases[i]);
+  }
+  exit();
 }
