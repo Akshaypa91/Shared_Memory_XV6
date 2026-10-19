@@ -72,26 +72,30 @@
 #include "shm.h"
 
 //creating the defs ok means the call should succeed and fail means that the call should fail
-#define EXPECT_OK    1
+#define EXPECT_OK 1
 #define EXPECT_FAIL -1
 
-static char testname[16];
-static int passed, failed;
+char testname[16];
+int passed, failed;
 
 //creating the pass fail calls basically just print statements also updating the the cnt
-static void pass(){
-    printf(1, "%s pass\n", testname); passed++; 
+void pass(){
+  printf(1, "%s pass\n", testname);
+  passed++; 
 }
-static void fail(){ 
-    printf(1, "%s fail\n", testname); failed++; 
+void fail(){ 
+  printf(1, "%s fail\n", testname);
+  failed++;
 }
 
 // succeeded is 1 if the call under test succeeded, 0 if it failed.
-static void verdict(int succeeded, int expected) {
-  if((succeeded && (expected == EXPECT_OK)) || (!succeeded && (expected == EXPECT_FAIL)))
+void verdict(int succeeded, int expected) {
+  if((succeeded && (expected == EXPECT_OK)) || (!succeeded && (expected == EXPECT_FAIL))) {
     pass();
-  else
+  }
+  else {
     fail();
+  }
 }
 
 #define PAGE 4096
@@ -105,44 +109,46 @@ struct get_case {
   int  expected;
 }get_cases[] = {
   // creating
-  { "shmget.1",  0, 0,       0x1001, PAGE,              IPC_CREAT | 0666, EXPECT_OK },    // new key
-  { "shmget.2",  0, 0,       0x1002, PAGE,              0666,             EXPECT_FAIL },  // missing key, no IPC_CREAT
-  { "shmget.3",  0, 0,       IPC_PRIVATE, PAGE,         0666,             EXPECT_OK },    // private always creates
-  { "shmget.4",  0, 0,       0x1003, PAGE,              IPC_CREAT | IPC_EXCL | 0666, EXPECT_OK },  // EXCL on a new key
+  { "shmget.1", 0, 0, 0x1001, PAGE, IPC_CREAT | 0666, EXPECT_OK }, //new key
+  { "shmget.2", 0, 0, 0x1002, PAGE, 0666, EXPECT_FAIL }, //missing key, no IPC_CREAT
+  { "shmget.3", 0, 0, IPC_PRIVATE, PAGE, 0666, EXPECT_OK }, //private always creates
+  { "shmget.4", 0, 0, 0x1003, PAGE, IPC_CREAT | IPC_EXCL | 0666, EXPECT_OK },//EXCL on a new key
   // sizes
-  { "shmget.5",  0, 0,       0x1004, 0,                 IPC_CREAT | 0666, EXPECT_FAIL },  // size 0
-  { "shmget.6",  0, 0,       0x1005, -1,                IPC_CREAT | 0666, EXPECT_FAIL },  // negative size
-  { "shmget.7",  0, 0,       0x1006, 1,                 IPC_CREAT | 0666, EXPECT_OK },    // 1 byte rounds up to a page
-  { "shmget.8",  0, 0,       0x1007, SHM_MAX_PAGES * PAGE,     IPC_CREAT | 0666, EXPECT_OK },    // largest allowed
-  { "shmget.9",  0, 0,       0x1008, SHM_MAX_PAGES * PAGE + 1, IPC_CREAT | 0666, EXPECT_FAIL },  // one byte too big
+  { "shmget.5",0, 0, 0x1004, 0,IPC_CREAT | 0666, EXPECT_FAIL },//size 0
+  { "shmget.6", 0, 0, 0x1005, -1, IPC_CREAT | 0666, EXPECT_FAIL }, //negative size
+  { "shmget.7", 0, 0,0x1006, 1, IPC_CREAT | 0666, EXPECT_OK }, //1 byte rounds up to a page
+  { "shmget.8", 0, 0,0x1007, SHM_MAX_PAGES * PAGE, IPC_CREAT | 0666, EXPECT_OK }, //largest allowed
+  { "shmget.9", 0, 0, 0x1008, SHM_MAX_PAGES * PAGE + 1, IPC_CREAT | 0666, EXPECT_FAIL }, //one byte too big
   // key already exists
-  { "shmget.10", 0x1009, PAGE,     0x1009, PAGE,        0,                EXPECT_OK },    // plain lookup
-  { "shmget.11", 0x100a, PAGE,     0x100a, PAGE,        IPC_CREAT | IPC_EXCL | 0666, EXPECT_FAIL },  // EXCL on existing
-  { "shmget.12", 0x100b, PAGE,     0x100b, 2 * PAGE,    IPC_CREAT | 0666, EXPECT_FAIL },  // asks for more than exists
-  { "shmget.13", 0x100c, 2 * PAGE, 0x100c, PAGE,        IPC_CREAT | 0666, EXPECT_OK },    // asks for less which is fine
-  { "shmget.14", 0x100d, PAGE,     0x100d, PAGE,        IPC_CREAT | 0666, EXPECT_OK },    // IPC_CREAT on existing = lookup
+  { "shmget.10", 0x1009, PAGE, 0x1009, PAGE, 0, EXPECT_OK },// plain lookup
+  { "shmget.11", 0x100a, PAGE, 0x100a, PAGE, IPC_CREAT | IPC_EXCL | 0666, EXPECT_FAIL }, // EXCL on existing
+  { "shmget.12", 0x100b, PAGE, 0x100b, 2 * PAGE, IPC_CREAT | 0666, EXPECT_FAIL },// asks for more than exists
+  { "shmget.13", 0x100c, 2 * PAGE, 0x100c, PAGE, IPC_CREAT | 0666, EXPECT_OK },//asks for less which is fine
+  { "shmget.14", 0x100d, PAGE, 0x100d, PAGE, IPC_CREAT | 0666, EXPECT_OK },// IPC_CREAT on existing = lookup
 };
 
-static void run_get(struct get_case *t) {
+void run_get(struct get_case *t) {
   int pre = -1, id;
   strcpy(testname, t->testname);
-  if(t->pre_key)
+  if(t->pre_key != 0) {
     pre = shmget(t->pre_key, t->pre_size, IPC_CREAT | 0666);
+  }
   id = shmget(t->key, t->size, t->flags);
   verdict(id >= 0, t->expected);
-  if(id >= 0) shmctl(id, IPC_RMID, 0);
-  if(pre >= 0) shmctl(pre, IPC_RMID, 0);
+  if(id >= 0) {
+    shmctl(id, IPC_RMID, 0);
+  }
+  if(pre >= 0) {
+    shmctl(pre, IPC_RMID, 0);
+  }
 }
 
 
-
-
-
 int main(){
-    printf(1,"running tests of shmget\n");
-    for(int i = 0; i < ((int)sizeof(get_cases) / sizeof(get_cases[0])) ; i++)
-        run_get(&get_cases[i]);
-
-
-    exit();
+  printf(1,"running tests of shmget\n");
+  int tmp = sizeof(get_cases) / sizeof(get_cases[0]);
+  for(int i = 0; i < tmp; i++) {
+    run_get(&get_cases[i]);
+  }
+  exit();
 }
