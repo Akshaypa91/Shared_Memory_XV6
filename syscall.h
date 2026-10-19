@@ -26,3 +26,4 @@
 #define SYS_shmctl 25
 #define SYS_shminfo 26
 #define SYS_freepages 27
+#define SYS_shmdefrag 28
