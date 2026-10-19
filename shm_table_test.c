@@ -137,10 +137,10 @@ static void run_get(struct get_case *t) {
 
 
 
-
+#define NELEMS(x) ((int)(sizeof(x) / sizeof((x)[0])))
 int main(){
     printf(1,"running tests of shmget\n");
-    for(int i = 0; i < ((int)sizeof(get_cases) / sizeof(get_cases[0])) ; i++)
+    for(int i = 0; i < NELEMS(get_cases) ; i++)
         run_get(&get_cases[i]);
 
 
