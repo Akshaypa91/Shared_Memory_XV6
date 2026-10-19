@@ -191,7 +191,8 @@ UPROGS=\
 	_ipcs\
 	_ipcrm\
 	_shmtests\
-	_shm_table_test
+	_shm_table_test\
+	_shm_defrag_test
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
 

@@ -101,14 +101,139 @@ static int range_free(struct proc *p, uint va, uint npages) {
   return 1;
 }
 
-//First-fit search for a free virtual range in the shared-memory window.
-static uint find_va(struct proc *p, uint npages) {
-  for(uint va = SHM_BASE; va + npages*PGSIZE <= SHM_TOP; va += PGSIZE){
-    if(range_free(p, va, npages)) {
-      return va;
-    }
+struct range{
+  uint start,end;
+};
+
+static uint map_pages_of(struct shm_mapping *m){
+  return (m->size + PGSIZE - 1) / PGSIZE;
+}
+
+//Occupied ranges of p sorted by start address, ignoring record "skip"
+//(-1 = ignore none). Returns how many ranges.
+static int occupied(struct proc *p, int skip, struct range *r) {
+  int i, j, n = 0;
+  for(i = 0; i < SHM_MAX; i++){
+    struct shm_mapping *m = &p->shm_maps[i];
+    if(!m->used || i == skip) continue;
+    struct range x = { m->addr, m->addr + map_pages_of(m) * PGSIZE };
+    for(j = n; j > 0 && r[j-1].start > x.start; j--) r[j] = r[j-1];
+    r[j] = x;
+    n++;
   }
+  return n;
+}
+
+
+//Walk the gaps of the window. Calls nothing; fills gap[] (start, end) and
+//returns the number of gaps. gap[] needs SHM_MAX + 1 entries.
+static int gaps_of(struct proc *p, int skip, struct range *gap) {
+  struct range r[SHM_MAX];
+  int n = occupied(p, skip, r), i, g = 0;
+  uint cur = SHM_BASE;
+  for(i = 0; i < n; i++){
+    if(r[i].start > cur){ gap[g].start = cur; gap[g].end = r[i].start; g++; }
+    if(r[i].end > cur) cur = r[i].end;
+  }
+  if(cur < SHM_TOP){ gap[g].start = cur; gap[g].end = SHM_TOP; g++; }
+  return g;
+}
+
+
+//Totals: free bytes, number of gaps, largest gap
+static void gap_stats(struct proc *p, uint *freeb, uint *ngaps, uint *largest) {
+  struct range gap[SHM_MAX + 1];
+  int g = gaps_of(p, -1, gap), i;
+  *freeb = 0; *largest = 0; *ngaps = g;
+  for(i = 0; i < g; i++){
+    uint len = gap[i].end - gap[i].start;
+    *freeb += len;
+    if(len > *largest) *largest = len;
+  }
+}
+
+//BEST-fit: the smallest gap that still holds npages (lowest address on a
+//tie). The block goes to the bottom of that gap. Big gaps are kept whole,
+//small gaps get used up first.  Returns 0 if nothing fits.
+static uint find_va(struct proc *p, uint npages) {
+  struct range gap[SHM_MAX + 1];
+  int g = gaps_of(p, -1, gap), i, best = -1;
+  uint need = npages * PGSIZE;
+  for(i = 0; i < g; i++){
+    uint len = gap[i].end - gap[i].start;
+    if(len >= need && (best < 0 || len < gap[best].end - gap[best].start))
+      best = i;
+  }
+  if(best < 0) return 0;
+  if(!range_free(p, gap[best].start, npages))
+    panic("find_va: gap list and page table disagree");
+  return gap[best].start;
+}
+
+//LOWEST-fit for compaction: the first gap (lowest address) that holds
+//npages, pretending record "skip" is not mapped.
+static uint lowest_va(struct proc *p, int skip, uint npages) {
+  struct range gap[SHM_MAX + 1];
+  int g = gaps_of(p, skip, gap), i;
+  for(i = 0; i < g; i++)
+    if(gap[i].end - gap[i].start >= npages * PGSIZE) return gap[i].start;
   return 0;
+}
+
+
+//Defragment the shared window of the calling process.
+//compact == 0: only report.   compact != 0: slide every attach whose
+//address the KERNEL chose down to the lowest free spot, then report.
+//Attaches at an address the caller chose (shmat(id, addr, ...)) are never
+//moved. Only the address of an attach changes: the physical pages and their
+//contents stay. Returns the number of attaches moved, -1 on a bad argument.
+int shm_defrag(int compact, struct shm_frag *out) {
+  struct proc *p = myproc();
+  int order[SHM_MAX], n = 0, i, j;
+
+  acquire(&shmtab.lock);
+  memset(out, 0, sizeof(*out));
+  gap_stats(p, &out->free_bytes, &out->gaps_before, &out->largest_before);
+
+  if(compact){
+    //kernel-placed attaches, lowest address first
+    for(i = 0; i < SHM_MAX; i++){
+      if(!p->shm_maps[i].used || p->shm_maps[i].fixed) continue;
+      for(j = n; j > 0 && p->shm_maps[order[j-1]].addr > p->shm_maps[i].addr; j--)
+        order[j] = order[j-1];
+      order[j] = i;
+      n++;
+    }
+    for(j = 0; j < n; j++){
+      struct shm_mapping *m = &p->shm_maps[order[j]];
+      struct shm *s = seg_by_id(m->shmid);
+      if(s == 0) panic("shm_defrag: segment vanished");
+      uint to = lowest_va(p, order[j], s->npages);
+      if(to == 0 || to >= m->addr) continue; //already as low as it can go
+      int perm = m->rdonly ? PTE_U : (PTE_U | PTE_W);
+      uint from = m->addr;
+      unmap_pages(p->pgdir, from, s->npages);
+      if(map_pages(p->pgdir, to, s, perm) < 0){
+        //could not allocate a page-table page: put the attach back
+        if(map_pages(p->pgdir, from, s, perm) < 0)
+          panic("shm_defrag: cannot restore mapping");
+        continue;
+      }
+      m->addr = to;
+      if(out->moved < SHM_FRAG_MAX){
+        out->moves[out->moved].shmid = m->shmid;
+        out->moves[out->moved].from  = from;
+        out->moves[out->moved].to    = to;
+      }
+      out->moved++;
+    }
+    if(out->moved) lcr3(V2P(p->pgdir)); //flush stale translations
+  }
+
+  uint fb;
+  gap_stats(p, &fb, &out->gaps_after, &out->largest_after);
+  release(&shmtab.lock);
+  return out->moved;
 }
 
 //shmget 1st system call
@@ -285,6 +410,7 @@ char* shmat(int shmid, void *shmaddr, int shmflg) {
   m->addr   = va; //mapping starting va
   m->size   = s->size; //segment size
   m->rdonly = (shmflg & SHM_RDONLY) ? 1 : 0; //check attachment is read only or not?
+  m->fixed  = (shmaddr != 0); //caller chose the address -> defrag must not move it
   
   //update reference count and then return address
   s->refcnt++; //seg active attachment cnt

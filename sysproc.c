@@ -157,4 +157,13 @@ sys_uptime(void)
   return xticks;
 }
 
+int sys_shmdefrag(void){
+  int compact;
+  struct shm_frag *out;
+  if(argint(0,&compact)< 0 || argptr(1, (char**)&out, sizeof(*out)) < 0 || out == 0) {
+    return -1;
+  }
+  return shm_defrag(compact, out);
+}
+
 
