@@ -127,7 +127,8 @@ struct get_case {
 };
 
 void run_get(struct get_case *t) {
-  int pre = -1, id;
+  int pre = -1; //pehle se banaye gaye segment ki ID rakhenge
+  int id;
   strcpy(testname, t->testname);
   if(t->pre_key != 0) {
     pre = shmget(t->pre_key, t->pre_size, IPC_CREAT | 0666);
@@ -175,28 +176,31 @@ struct at_case {
 
 static void run_at(struct at_case *t) {
   int id = shmget(IPC_PRIVATE, t->segsize, 0666);
-  int use = id;
-  char *pre = (char*)-1, *a;
+  int use = id; //default me isi segment ko attach karna hai
+  char *pre = (char*)-1; //pehle se attachment ka address store karengw
+  char *a; //store actual shmat() return address
 
   strcpy(testname, t->testname);
 
-  if(t->target == SEG_NEGATIVE) {
+  //decide shmat() ko konsi seg ID deni hai
+  if(t->target == SEG_NEGATIVE) { // -ve id
     use = -5;
   }
-  else if(t->target == SEG_UNKNOWN) {
+  else if(t->target == SEG_UNKNOWN) { //not exist id
     use = 999999;
   }
-  else if(t->target == SEG_STALE){
+  else if(t->target == SEG_STALE){ //pehle valid thi, pr ab seg delete ho chuka hai
     int s = shmget(IPC_PRIVATE, PAGE, 0666);
     shmctl(s, IPC_RMID, 0); //nobody attached-> destroyed at once
     use = s;
   }
-
+  ///valid segment ID
   if(t->pre_attach) {
     pre = shmat(id, (void*)t->addr, 0);
   }
-  a = shmat(use, (void*)t->addr, t->flags);
+  a = shmat(use, (void*)t->addr, t->flags); //(void*)t->addr requested adrresse 
   verdict(a != (char*)-1, t->expected);
+
   if(a != (char*)-1) shmdt(a);
   if(pre != (char*)-1) shmdt(pre);
   shmctl(id, IPC_RMID, 0);
