@@ -29,7 +29,7 @@ static void verdict(int succeeded, int expected) {
 }
 
 #define PAGE 4096
-#define NOADDR 0
+#define NOADDR 0 //zero address
 
 // helpers functions
 static int mk(int pages){ 
@@ -47,16 +47,19 @@ static void drop(int id, char *a) {
   }
 }
 
-// address of segment `id` after a compaction: its new one if it was moved
+//find mapping updated address after defragmentation
+// address of segment id after a compaction-> its new one if it was moved
 static char* newaddr(struct shm_frag *f, int id, char *old) {
   uint i;
   for(i = 0; i < f->moved && i < SHM_FRAG_MAX; i++) {
     if(f->moves[i].shmid == id) {
-      return (char*)f->moves[i].to;
+      return (char*)f->moves[i].to; //return mapping new va
     }
-    return old;
   }
+  return old; //old address
 }
+
+//free gaps cnt
 static uint gaps(void) {
   struct shm_frag f;
   shmdefrag(0, &f);
@@ -64,10 +67,22 @@ static uint gaps(void) {
 }
 
 enum {
-  DF_REPORT_ONLY, DF_MERGE_TAIL, DF_MERGE_MIDDLE, DF_BEST_FIT_SMALL, DF_BEST_FIT_BIG,
-  DF_COMPACT_MOVES, DF_COMPACT_ADDR, DF_COMPACT_ONE_GAP, DF_COMPACT_DATA,
-  DF_ALREADY_COMPACT, DF_EMPTY, DF_FIXED_STAYS, DF_FIXED_REPORT,
-  DF_MANY_HOLES, DF_NATTCH_SAME, DF_CHILD_PRIVATE, DF_NO_LEAK, DF_NULL_BUF,
+  DF_REPORT_ONLY,
+  DF_MERGE_TAIL,
+  DF_MERGE_MIDDLE,
+  DF_BEST_FIT_SMALL,
+  DF_BEST_FIT_BIG,
+  DF_COMPACT_MOVES,
+  DF_COMPACT_ADDR,
+  DF_COMPACT_ONE_GAP,
+  DF_COMPACT_DATA,
+  DF_ALREADY_COMPACT,
+  DF_EMPTY,
+  DF_FIXED_STAYS,
+  DF_FIXED_REPORT,
+  DF_MANY_HOLES,
+  DF_NATTCH_SAME,
+  DF_CHILD_PRIVATE, DF_NO_LEAK, DF_NULL_BUF,
   DF_LARGEST_GROWS
 };
 
@@ -105,6 +120,7 @@ static void run_df(struct df_case *t) {
   strcpy(testname, t->testname);
   switch(t->scenario){
 
+  //sirf fragmentation report karna bina kisi mapping ko move kiye
   case DF_REPORT_ONLY:// A B C, hole at B
     a = mk(1);
     b = mk(1);
@@ -122,6 +138,7 @@ static void run_df(struct df_case *t) {
     drop(c, (char*)-1);
     break;
 
+  //Adjacent free spaces ek hi gap mein count hon
   case DF_MERGE_TAIL:// A B C ; detach C then B -> hole joins the tail
     a = mk(1);
     b = mk(1);
@@ -138,6 +155,7 @@ static void run_df(struct df_case *t) {
     drop(c, (char*)-1);
     break;
 
+  //beech mein do adjacent detached segments ko ek gap maana jaaye
   case DF_MERGE_MIDDLE:// A B C D ; detach B and C -> one hole, plus the tail
     a = mk(1);
     b = mk(1);
@@ -157,7 +175,9 @@ static void run_df(struct df_case *t) {
     drop(d, pd);
     break;
 
+  //Ek page segment ko sabse chhote suitable gap mein allocate karna
   case DF_BEST_FIT_SMALL:
+  //three page segment ko 3-page wale gap mein allocate karna
   case DF_BEST_FIT_BIG: {
     // P1 | H1 (3 pages) | P2 | H2 (1 page) | P3     then free H1 and H2
     int p1 = mk(1), h1 = mk(3), p2 = mk(1), h2 = mk(1), p3 = mk(1);
@@ -184,6 +204,7 @@ static void run_df(struct df_case *t) {
     break;
   }
 
+  //compaction mein kitni mappings move hoti hai
   case DF_COMPACT_MOVES: //A B C D, hole at B -> C and D move
     a = mk(1);
     b = mk(1);
@@ -203,6 +224,7 @@ static void run_df(struct df_case *t) {
     drop(d, newaddr(&f, d, pd));
     break;
 
+  //mapping ko exact expected address par move kiya jaaye
   case DF_COMPACT_ADDR: //A B C, hole at B -> C lands on B's old address
     a = mk(1);
     b = mk(1);
@@ -220,6 +242,7 @@ static void run_df(struct df_case *t) {
     drop(c, newaddr(&f, c, pc));
     break;
 
+  //compaction ke baad saare free gaps merge hokar ek continuous gap ban jaayein
   case DF_COMPACT_ONE_GAP:
     a = mk(1);
     b = mk(1);
@@ -241,6 +264,7 @@ static void run_df(struct df_case *t) {
     drop(d, newaddr(&f, d, pd));
     break;
 
+  //move ke baad shared memory data safe rahe
   case DF_COMPACT_DATA:
     a = mk(1);
     b = mk(1);
@@ -258,6 +282,7 @@ static void run_df(struct df_case *t) {
     drop(c, newaddr(&f, c, pc));
     break;
 
+  //Jab already compact ho toh unnecessary movement na ho
   case DF_ALREADY_COMPACT:
     a = mk(1);
     b = mk(1);
@@ -269,12 +294,14 @@ static void run_df(struct df_case *t) {
     drop(b, pb);
     break;
 
+  //jab koi shared memory segment attached nahi hai
   case DF_EMPTY:
     shmdefrag(1, &f);
     ok = (f.moved == 0 && f.gaps_before == 1 && f.free_bytes == SHM_TOP - SHM_BASE &&
           f.largest_before == SHM_TOP - SHM_BASE);
     break;
 
+  //Caller ke manually selected address ko move na kiya jaye
   case DF_FIXED_STAYS: //B sits at an address the caller chose
     a = mk(1);
     b = mk(1);
@@ -289,6 +316,7 @@ static void run_df(struct df_case *t) {
     drop(b, pb);
     break;
 
+  //Ffixed mapping ko chhodkar dusri mappings compact ho sakti hain
   case DF_FIXED_REPORT: //A(kernel) B(fixed far away) C(kernel); free A
     a = mk(1);
     b = mk(1);
@@ -306,10 +334,16 @@ static void run_df(struct df_case *t) {
     drop(c, newaddr(&f, c, pc));
     break;
 
+  //Bahut sare segments aur holes ke saath compaction
   case DF_MANY_HOLES: { //16 one-page segments, free every odd one
     int id[16]; char *p[16];
-    for(i = 0; i < 16; i++){ id[i] = mk(1); p[i] = at(id[i]); }
-    for(i = 1; i < 16; i += 2) shmdt(p[i]);
+    for(i = 0; i < 16; i++){
+      id[i] = mk(1); p[i] = at(id[i]);
+    }
+    
+    for(i = 1; i < 16; i += 2) {
+       shmdt(p[i]);
+    }
     shmdefrag(1, &f);
     ok = (f.moved == 7 && f.gaps_before == 8 && f.gaps_after == 1);
     for(i = 0; i < 16; i++) {
@@ -318,6 +352,7 @@ static void run_df(struct df_case *t) {
     break;
   }
 
+  //virtual mapping move karne se segment ka attachment cnt change na ho
   case DF_NATTCH_SAME: {
     struct shmid_ds ds;
     a = mk(1);
@@ -336,6 +371,8 @@ static void run_df(struct df_case *t) {
     break;
   }
 
+  //child process ki compaction parent ke virtual addresses ko change na
+  //kare lekin shared physical memory ka data common rahe
   case DF_CHILD_PRIVATE:
     a = mk(1);
     b = mk(1);
@@ -359,6 +396,7 @@ static void run_df(struct df_case *t) {
     drop(c, pc);
     break;
 
+  //repeated compaction ke dauraan physical pages leak na ho
   case DF_NO_LEAK: {
     int before, after;
     a = mk(1); pa = at(a); shmdt(pa); shmctl(a, IPC_RMID, 0); //warm up the page-table page
@@ -381,10 +419,12 @@ static void run_df(struct df_case *t) {
     break;
   }
 
+  //null output pointer ko reject kiya jaye
   case DF_NULL_BUF:
     ok = (shmdefrag(1, 0) >= 0);
     break;
 
+  //compaction ke baad sabse bada free gap chhota na ho
   case DF_LARGEST_GROWS:
     a = mk(1);
     b = mk(1);
