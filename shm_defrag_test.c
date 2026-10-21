@@ -189,7 +189,7 @@ static void run_df(struct df_case *t) {
     n = mk(t->scenario == DF_BEST_FIT_SMALL ? 1 : 3);
     pn = at(n);
 
-    if(t->scenario == DF_BEST_FIT_SMALL != 0) {
+    if(t->scenario == DF_BEST_FIT_SMALL) {
       ok = ((uint)pn == (uint)q1 + 5 * PAGE); //the 1-page hole (first-fit would use the 3-page one)
     }
     else {
