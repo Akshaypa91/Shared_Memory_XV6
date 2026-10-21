@@ -22,6 +22,7 @@ fork) therefore calls shm_detach_all() first.
 #define XV6_KERNEL_SHM
 #include "shm.h"
 #include "proc.h"
+#include "fcntl.h"
 
 pte_t *walkpgdir(pde_t *pgdir, const void *va, int alloc);
 
@@ -47,6 +48,12 @@ static struct shm* seg_by_id(int shmid) {
     return s; //return live segment id
   }
   return 0; //if id is stale or invalid
+}
+
+//A segment may be freed only when nobody maps it AND nobody holds an open
+//POSIX file descriptor for it.
+static int seg_idle(struct shm *s) {
+  return s->refcnt == 0 && s->fdref == 0;
 }
 
 //Free the physical pages and recycle the slot.
@@ -405,6 +412,12 @@ char* shmat(int shmid, void *shmaddr, int shmflg) {
     return (char*)-1;
   }
 
+  //a POSIX object that was never ftruncate()d has no pages to map
+  if(s->npages == 0) {
+    release(&shmtab.lock);
+    return (char*)-1;
+  }
+
   //find free slot in process mapping table
   for(i = 0; i < SHM_MAX; i++) {
     if(!p->shm_maps[i].used){
@@ -519,7 +532,7 @@ int shmdt(void *shmaddr) {
   s->lpid = p->pid;
   s->dtime = ticks;
   //when refcnt is zero and mark for delection 
-  if(s->refcnt == 0 && s->marked_for_del) {
+  if(seg_idle(s) && s->marked_for_del) {
      seg_destroy(s); //physical pages free karta hai aur segment descriptor reset karta hai
   }
 
@@ -574,7 +587,7 @@ int shmctl(int shmid, int cmd, struct shmid_ds *buf) {
       //free pages after last process detaches.
       s->marked_for_del = 1;
       s->ctime = ticks;
-      if(s->refcnt == 0){ //if not active any process you can free phycal pages
+      if(seg_idle(s)){ //if not active any process you can free phycal pages
         seg_destroy(s);
       }
       break;
@@ -688,7 +701,7 @@ void shm_detach_all(struct proc *p, pde_t *pgdir) {
 
     //agar koi attachment nahi bacha aur segment deletion ke liye mark hua
     //hai, tab seg_destroy() physical pages free karta hai
-    if(s->refcnt == 0 && s->marked_for_del) {
+    if(seg_idle(s) && s->marked_for_del) {
       seg_destroy(s);
     }
   }
@@ -698,3 +711,155 @@ void shm_detach_all(struct proc *p, pde_t *pgdir) {
 
 
 //exec() ke case me old page directory ko clean karna hota hai, new ko nahi.
+
+//----------------------------------------------------------------------------
+// POSIX shared memory: shm_open / ftruncate.
+// A POSIX object is a normal struct shm that also has a name, starts with
+// size 0, and is referenced by open file descriptors (fdref) as well as by
+// attaches (refcnt).
+//----------------------------------------------------------------------------
+
+//Portable POSIX names: "/" followed by 1..SHM_NAME_MAX-2 characters, no
+//further "/".
+static int name_ok(const char *name) {
+  int n = 0;
+  if(name[0] != '/') return 0;
+  for(n = 1; name[n]; n++){
+    if(name[n] == '/') return 0;
+    if(n >= SHM_NAME_MAX - 1) return 0;
+  }
+  return n >= 2;
+}
+
+//Open or create the object called "name". Returns its shmid and takes one
+//descriptor reference (fdref), or returns -1.
+int shm_open_obj(char *name, int oflag, int mode) {
+  struct shm *s;
+  int i, id;
+
+  if(!name_ok(name)) return -1;
+
+  acquire(&shmtab.lock);
+  for(i = 0; i < SHM_MAX; i++){
+    s = &shmtab.seg[i];
+    if(s->used && !s->marked_for_del && s->name[0] &&
+       strncmp(s->name, name, SHM_NAME_MAX) == 0){
+      if((oflag & O_CREAT) && (oflag & O_EXCL)){
+        release(&shmtab.lock);
+        return -1;                       // exists, caller demanded a new one
+      }
+      s->fdref++;
+      id = s->id;
+      release(&shmtab.lock);
+      return id;
+    }
+  }
+
+  if(!(oflag & O_CREAT)){
+    release(&shmtab.lock);
+    return -1;                           // missing and not asked to create
+  }
+
+  for(i = 0; i < SHM_MAX; i++)
+    if(!shmtab.seg[i].used) break;
+  if(i == SHM_MAX){
+    release(&shmtab.lock);
+    return -1;                           // table full
+  }
+
+  s = &shmtab.seg[i];
+  memset(s, 0, sizeof(*s));
+  s->used = 1;
+  s->id = i + SHM_MAX * (++shmtab.next_seq);
+  s->key = IPC_PRIVATE;                  // never found by shmget(key)
+  s->size = 0;
+  s->npages = 0;
+  s->mode = mode & SHM_MODE_MASK;
+  s->cpid = myproc() ? myproc()->pid : 0;
+  s->ctime = ticks;
+  s->fdref = 1;
+  safestrcpy(s->name, name, SHM_NAME_MAX);
+  id = s->id;
+  release(&shmtab.lock);
+  return id;
+}
+
+//A descriptor for object "shmid" has been closed (last reference to its
+//struct file). Free the object if it was unlinked/removed and nothing else
+//uses it.
+void shm_close_obj(int shmid) {
+  struct shm *s;
+
+  acquire(&shmtab.lock);
+  s = seg_by_id(shmid);
+  if(s == 0)
+    panic("shm_close_obj: object vanished");
+  s->fdref--;
+  if(seg_idle(s) && s->marked_for_del)
+    seg_destroy(s);
+  release(&shmtab.lock);
+}
+
+//ftruncate on a shared-memory descriptor: make the object exactly len bytes.
+//Growing allocates zero-filled pages, shrinking frees the pages above len.
+//Refused (-1) when len is negative or above SHM_MAX_PAGES pages, or when the
+//size would change while the object is attached somewhere (an existing
+//mapping always covers the whole object).
+int shm_truncate(int shmid, int len) {
+  struct shm *s;
+  uint newpages, i, j;
+
+  if(len < 0 || (uint)len > SHM_MAX_PAGES * PGSIZE)
+    return -1;
+  newpages = ((uint)len + PGSIZE - 1) / PGSIZE;
+
+  acquire(&shmtab.lock);
+  if((s = seg_by_id(shmid)) == 0){
+    release(&shmtab.lock);
+    return -1;
+  }
+  if(newpages != s->npages && s->refcnt > 0){
+    release(&shmtab.lock);
+    return -1;                           // would invalidate live mappings
+  }
+
+  if(newpages > s->npages){
+    for(i = s->npages; i < newpages; i++){
+      s->pages[i] = kalloc();
+      if(s->pages[i] == 0){
+        for(j = s->npages; j < i; j++){  // roll back: all or nothing
+          kfree(s->pages[j]);
+          s->pages[j] = 0;
+        }
+        release(&shmtab.lock);
+        return -1;
+      }
+      memset(s->pages[i], 0, PGSIZE);
+    }
+  } else {
+    for(i = newpages; i < s->npages; i++){
+      kfree(s->pages[i]);
+      s->pages[i] = 0;
+    }
+  }
+  s->npages = newpages;
+  s->size = len;
+  s->ctime = ticks;
+  release(&shmtab.lock);
+  return 0;
+}
+
+//Size in bytes of the object behind a descriptor (used by fstat).
+int shm_obj_size(int shmid) {
+  struct shm *s;
+  int size;
+
+  acquire(&shmtab.lock);
+  if((s = seg_by_id(shmid)) == 0){
+    release(&shmtab.lock);
+    return -1;
+  }
+  size = s->size;
+  release(&shmtab.lock);
+  return size;
+}

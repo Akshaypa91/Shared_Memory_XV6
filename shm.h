@@ -2,6 +2,7 @@
 #define XV6_SHM_H
 
 #define SHM_MAX 16 //maximum number of shared-memory segments, poore system ke segments ki limit hai
+#define SHM_NAME_MAX 32 //longest POSIX segment name, including the NUL
 #define SHM_MAX_PAGES 16 //maximum pages per segment (16 * 4KB = 64KB), ek segment ke pages ki limit hai
 
 //Key/flag values for shmget(), same val linux jaisa
@@ -70,6 +71,8 @@ struct shm {
   int  mode; //permission bits
   int  marked_for_del; //IPC_RMID issued, waiting for last detach
   int  refcnt; //current attaches (shm_nattch)
+  int  fdref; //open POSIX file descriptors (one per struct file)
+  char name[SHM_NAME_MAX]; //POSIX name like "/demo"; empty for System V segments
   int  cpid, lpid; //Creator and last user ke PIDs
   uint atime, dtime, ctime; //attach, detach and change timestamps
   char *pages[SHM_MAX_PAGES]; //kernel virtual addresses of backing pages
