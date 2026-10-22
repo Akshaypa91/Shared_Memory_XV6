@@ -824,34 +824,52 @@ void shm_close_obj(int shmid) {
   release(&shmtab.lock);
 }
 
-//ftruncate on a shared-memory descriptor: make the object exactly len bytes.
-//Growing allocates zero-filled pages, shrinking frees the pages above len.
-//Refused (-1) when len is negative or above SHM_MAX_PAGES pages, or when the
-//size would change while the object is attached somewhere (an existing
-//mapping always covers the whole object).
+//ftruncate on a shared-memory descriptor: make the object exactly len bytes
+//Growing allocates zero filled pages, shrinking frees the pages above len.
+//Refused (-1) when len is -ve or above SHM_MAX_PAGES pages, or when the
+//size would change while the object is attached somewhere.
+//(an existing mapping always covers the whole object).
 int shm_truncate(int shmid, int len) {
   struct shm *s;
   uint newpages, i, j;
 
-  if(len < 0 || (uint)len > SHM_MAX_PAGES * PGSIZE)
+  //fail when -ve size and max capacity reach
+  if(len < 0 || (uint)len > SHM_MAX_PAGES * PGSIZE) {
     return -1;
+  }
+
+  //calc required pages
   newpages = ((uint)len + PGSIZE - 1) / PGSIZE;
 
+  //find segment
   acquire(&shmtab.lock);
-  if((s = seg_by_id(shmid)) == 0){
+  if((s = seg_by_id(shmid)) == 0){ //obj not found
     release(&shmtab.lock);
     return -1;
   }
+
+  /* Agar object currently kisi process mein attached hai aur page count
+  change hone wali hai, toh resize reject hota hai.
+  Kyun? existing virtual-memory mapping purane size ke according bani hai.
+  page count badalne ya ghatane se active mappings inconsistent ho sakti hain.
+  Note-> Ye check page count compare karta hai, exact byte size nahi. Agar
+  requested length same page count mein hai, toh logical size change allowed
+  hai.*/
+  //attached object ka size change rokna
   if(newpages != s->npages && s->refcnt > 0){
     release(&shmtab.lock);
-    return -1;                           // would invalidate live mappings
+    return -1;// would invalidate live mappings
   }
 
+  //agar extra pages chahiye, toh loop old page count se new page count
+  //tak chalta hai. Har iteration mein kalloc() ek physical page allocate
+  //karta hai
   if(newpages > s->npages){
     for(i = s->npages; i < newpages; i++){
       s->pages[i] = kalloc();
+      //if kalloc failed
       if(s->pages[i] == 0){
-        for(j = s->npages; j < i; j++){  // roll back: all or nothing
+        for(j = s->npages; j < i; j++){//roll back: all or nothing
           kfree(s->pages[j]);
           s->pages[j] = 0;
         }
@@ -860,30 +878,20 @@ int shm_truncate(int shmid, int len) {
       }
       memset(s->pages[i], 0, PGSIZE);
     }
-  } else {
+  }
+  //object shrink
+  else {
+    //if requested page cnt kam hai
+    //agar newpages curr pages se kam hain to extra pages free kiye jate hai
     for(i = newpages; i < s->npages; i++){
       kfree(s->pages[i]);
       s->pages[i] = 0;
     }
   }
+  //if operation is successfull then update metadata
   s->npages = newpages;
   s->size = len;
   s->ctime = ticks;
   release(&shmtab.lock);
   return 0;
-}
-
-//Size in bytes of the object behind a descriptor (used by fstat).
-int shm_obj_size(int shmid) {
-  struct shm *s;
-  int size;
-
-  acquire(&shmtab.lock);
-  if((s = seg_by_id(shmid)) == 0){
-    release(&shmtab.lock);
-    return -1;
-  }
-  size = s->size;
-  release(&shmtab.lock);
-  return size;
 }
