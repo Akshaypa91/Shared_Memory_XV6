@@ -1,16 +1,16 @@
-// shm_posix_test.c -- table-driven tests for POSIX shared memory:
-// shm_open() and ftruncate().
-//
-// Same style as shm_table_test.c: every row is (name, scenario, expected) and
-// the runner prints "<name> pass" or "<name> fail".
-//   EXPECT_OK    the scenario must work
-//   EXPECT_FAIL  the call under test must fail (-1)
-//
-// There is no shm_unlink yet, so every test removes what it created through
+//shm_posix_test.c -- table-driven tests for POSIX shared memory->
+//shm_open() and ftruncate()
+
+//Same style as shm_table_test.c: every row is (name, scenario, expected) and
+// the runner prints "<name> pass" or "<name> fail"
+//EXPECT_OK the scenario must work
+//EXPECT_FAIL the call under test must fail (-1)
+
+//There is no shm_unlink yet, so every test removes what it created through
 // the System V side: fstat() on a shm descriptor returns the object's id in
-// st.ino, and shmctl(id, IPC_RMID, 0) deletes it.
-//
-// Run inside xv6:  shm_posix_test
+//st.ino, and shmctl(id, IPC_RMID, 0) deletes it
+
+//shm_posix_test
 #include "types.h"
 #include "stat.h"
 #include "user.h"

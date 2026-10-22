@@ -709,30 +709,38 @@ void shm_detach_all(struct proc *p, pde_t *pgdir) {
 }
 
 
-
 //exec() ke case me old page directory ko clean karna hota hai, new ko nahi.
 
-//----------------------------------------------------------------------------
-// POSIX shared memory: shm_open / ftruncate.
-// A POSIX object is a normal struct shm that also has a name, starts with
-// size 0, and is referenced by open file descriptors (fdref) as well as by
-// attaches (refcnt).
-//----------------------------------------------------------------------------
+
+// POSIX shared memory
+//A POSIX object is a normal struct shm that also has a name, starts with
+//size 0, and is referenced by open file descriptors (fdref) as well as by
+//attaches (refcnt).
 
 //Portable POSIX names: "/" followed by 1..SHM_NAME_MAX-2 characters, no
 //further "/".
+//check posix style names validation
 static int name_ok(const char *name) {
   int n = 0;
-  if(name[0] != '/') return 0;
-  for(n = 1; name[n]; n++){
-    if(name[n] == '/') return 0;
-    if(n >= SHM_NAME_MAX - 1) return 0;
+  if(name[0] != '/') { //start me slash hona compusolry hai
+    return 0;
   }
-  return n >= 2;
+  
+  for(n = 1; name[n]; n++) {
+    if(name[n] == '/') return 0; //terminate loop
+    if(n >= SHM_NAME_MAX - 1) { ////maximum 31 char name allowed
+      return 0;
+    }
+  }
+  return n >= 2; //slash ke bad ik. character hona compulsory hai
 }
 
-//Open or create the object called "name". Returns its shmid and takes one
+//Open or create the object called "name" Returns its shmid and takes one
 //descriptor reference (fdref), or returns -1.
+//name validate, existing obj search karta hai, O_CREAT | O_EXCL ke sath
+//existing name ho to fail karta hai, missing obj and O_CREAT absent ho to fail,
+//if free slot found then new object create karta, increment fdref  and
+//return object id
 int shm_open_obj(char *name, int oflag, int mode) {
   struct shm *s;
   int i, id;
@@ -742,11 +750,10 @@ int shm_open_obj(char *name, int oflag, int mode) {
   acquire(&shmtab.lock);
   for(i = 0; i < SHM_MAX; i++){
     s = &shmtab.seg[i];
-    if(s->used && !s->marked_for_del && s->name[0] &&
-       strncmp(s->name, name, SHM_NAME_MAX) == 0){
+    if(s->used && !s->marked_for_del && s->name[0] && strncmp(s->name, name, SHM_NAME_MAX) == 0){
       if((oflag & O_CREAT) && (oflag & O_EXCL)){
         release(&shmtab.lock);
-        return -1;                       // exists, caller demanded a new one
+        return -1; //exists, caller demanded a new one
       }
       s->fdref++;
       id = s->id;
@@ -757,21 +764,21 @@ int shm_open_obj(char *name, int oflag, int mode) {
 
   if(!(oflag & O_CREAT)){
     release(&shmtab.lock);
-    return -1;                           // missing and not asked to create
+    return -1; // missing and not asked to create
   }
 
   for(i = 0; i < SHM_MAX; i++)
     if(!shmtab.seg[i].used) break;
   if(i == SHM_MAX){
     release(&shmtab.lock);
-    return -1;                           // table full
+    return -1;//table full
   }
 
   s = &shmtab.seg[i];
   memset(s, 0, sizeof(*s));
   s->used = 1;
   s->id = i + SHM_MAX * (++shmtab.next_seq);
-  s->key = IPC_PRIVATE;                  // never found by shmget(key)
+  s->key = IPC_PRIVATE;// never found by shmget(key)
   s->size = 0;
   s->npages = 0;
   s->mode = mode & SHM_MODE_MASK;
@@ -786,7 +793,7 @@ int shm_open_obj(char *name, int oflag, int mode) {
 
 //A descriptor for object "shmid" has been closed (last reference to its
 //struct file). Free the object if it was unlinked/removed and nothing else
-//uses it.
+//uses it
 void shm_close_obj(int shmid) {
   struct shm *s;
 
