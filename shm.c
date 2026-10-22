@@ -720,6 +720,7 @@ void shm_detach_all(struct proc *p, pde_t *pgdir) {
 //Portable POSIX names: "/" followed by 1..SHM_NAME_MAX-2 characters, no
 //further "/".
 //check posix style names validation
+//valid return 1 and for invalid return 0
 static int name_ok(const char *name) {
   int n = 0;
   if(name[0] != '/') { //start me slash hona compusolry hai
@@ -742,50 +743,62 @@ static int name_ok(const char *name) {
 //if free slot found then new object create karta, increment fdref  and
 //return object id
 int shm_open_obj(char *name, int oflag, int mode) {
-  struct shm *s;
-  int i, id;
+  struct shm *s; //points to shared mem table ke ik object
+  int i; //table idx
+  int id;//object id
 
   if(!name_ok(name)) return -1;
 
   acquire(&shmtab.lock);
+  //check pure shared mem table ka each slot 
   for(i = 0; i < SHM_MAX; i++){
     s = &shmtab.seg[i];
+    //check existing object tab match
     if(s->used && !s->marked_for_del && s->name[0] && strncmp(s->name, name, SHM_NAME_MAX) == 0){
+      //check O_CREAT | O_EXCL specific flag set hai ya nahi
+      //object already exist karta hai to -1
       if((oflag & O_CREAT) && (oflag & O_EXCL)){
         release(&shmtab.lock);
         return -1; //exists, caller demanded a new one
       }
-      s->fdref++;
-      id = s->id;
+      s->fdref++; //object open file descriptor
+      id = s->id; //copy obj id
       release(&shmtab.lock);
-      return id;
+      return id;//retunrn obj id
+      //imp--> existing object open karne par naya shared-memory object
+      //create nahi hota vahi object dobara reference hota hai.
     }
   }
 
+  //if object not found and )_CREaT bhi nhi hai
   if(!(oflag & O_CREAT)){
     release(&shmtab.lock);
     return -1; // missing and not asked to create
   }
 
-  for(i = 0; i < SHM_MAX; i++)
+  //find free slot
+  for(i = 0; i < SHM_MAX; i++) {
     if(!shmtab.seg[i].used) break;
+  }
+  //no free slot found
   if(i == SHM_MAX){
     release(&shmtab.lock);
     return -1;//table full
   }
 
-  s = &shmtab.seg[i];
+  //initialize new object
+  s = &shmtab.seg[i]; //s points to free slot
   memset(s, 0, sizeof(*s));
   s->used = 1;
-  s->id = i + SHM_MAX * (++shmtab.next_seq);
+  s->id = i + SHM_MAX * (++shmtab.next_seq); //generate new id
   s->key = IPC_PRIVATE;// never found by shmget(key)
   s->size = 0;
   s->npages = 0;
-  s->mode = mode & SHM_MODE_MASK;
-  s->cpid = myproc() ? myproc()->pid : 0;
+  s->mode = mode & SHM_MODE_MASK; //permission bits ko allowed mask se filter karta
+  s->cpid = myproc() ? myproc()->pid : 0; //curr process available hai to uska PID creator PID ke roop me store hota hai
   s->ctime = ticks;
-  s->fdref = 1;
-  safestrcpy(s->name, name, SHM_NAME_MAX);
+  s->fdref = 1; //initial open descriptor
+  safestrcpy(s->name, name, SHM_NAME_MAX); //obj name ko bounded buffer mein copy karta
   id = s->id;
   release(&shmtab.lock);
   return id;
