@@ -23,6 +23,7 @@
 //Where the kernel looks for free address space when shmat(shmid, 0, ...)
 #define SHM_BASE 0x70000000
 #define SHM_TOP 0x7F000000
+#define HEAP_LIMIT SHM_BASE
 
 // Segment states reported by IPC_STAT / ipcs
 #define SHM_DEST 01000 //in shm_perm.mode-> removal pending

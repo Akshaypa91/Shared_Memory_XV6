@@ -193,7 +193,8 @@ UPROGS=\
 	_shmtests\
 	_shm_table_test\
 	_shm_defrag_test\
-	_shm_posix_test
+	_shm_posix_test\
+	_heaptest
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
 
