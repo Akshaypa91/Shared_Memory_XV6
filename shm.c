@@ -895,3 +895,20 @@ int shm_truncate(int shmid, int len) {
   release(&shmtab.lock);
   return 0;
 }
+
+//Size in bytes of the object behind a descriptor (used by fstat).
+int shm_obj_size(int shmid) {
+  struct shm *s;
+  int size;
+
+  acquire(&shmtab.lock);
+  //obj is missing
+  if((s = seg_by_id(shmid)) == 0){
+    release(&shmtab.lock);
+    return -1;
+  }
+  //object found 
+  size = s->size;
+  release(&shmtab.lock);
+  return size;
+}
