@@ -807,16 +807,20 @@ int shm_open_obj(char *name, int oflag, int mode) {
 //A descriptor for object "shmid" has been closed (last reference to its
 //struct file). Free the object if it was unlinked/removed and nothing else
 //uses it
+//close descriptor
 void shm_close_obj(int shmid) {
   struct shm *s;
 
   acquire(&shmtab.lock);
-  s = seg_by_id(shmid);
-  if(s == 0)
+  s = seg_by_id(shmid); //find shared mem table segment from object id
+  if(s == 0) {///if not found
     panic("shm_close_obj: object vanished");
-  s->fdref--;
-  if(seg_idle(s) && s->marked_for_del)
+  }
+  s->fdref--; //decrease open descriptor ref cnt
+  //destroy when refcnt = 0, fdref = 0, marked_for_del = 1
+  if(seg_idle(s) && s->marked_for_del) {
     seg_destroy(s);
+  }
   release(&shmtab.lock);
 }
 
