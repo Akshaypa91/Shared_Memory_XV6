@@ -29,7 +29,7 @@ pte_t *walkpgdir(pde_t *pgdir, const void *va, int alloc);
 static struct {
   struct spinlock lock;
   struct shm seg[SHM_MAX];
-  int next_seq; // bumped on every create; makes shmids unique
+  int next_seq; //bumped on every create; makes shmids unique
 } shmtab;
 
 void shminit(void) {
@@ -100,7 +100,7 @@ static int range_free(struct proc *p, uint va, uint npages) {
     return 0;
   }
   for(uint i = 0; i < npages; i++){
-    pte_t *pte = walkpgdir(p->pgdir, (char*)(va + i*PGSIZE), 0);
+    pte_t *pte = walkpgdir(p->pgdir, (char*)(va + i*PGSIZE), 0); //pte pointer
     if(pte && (*pte & PTE_P)) {
       return 0;
     }
@@ -120,7 +120,7 @@ static uint map_pages_of(struct shm_mapping *m){
 //Occupied ranges of p sorted by start address, ignoring record "skip"
 //(-1 = ignore none). Returns how many ranges.
 //process ki shared memory mappings collect karta hai aur unhe starting
-//address ke order mein sort karta hai
+//address ke order me sort karta hai
 static int occupied(struct proc *p, int skip, struct range *r) {
   int i, j, n = 0;
   for(i = 0; i < SHM_MAX; i++){

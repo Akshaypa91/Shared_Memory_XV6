@@ -53,7 +53,7 @@ static void verdict(int succeeded, int expected) {
 #define PAGE 4096
 #define MAXLEN (SHM_MAX_PAGES * PAGE)
 
-// ---- helpers --------------------------------------------------------------
+// helpers
 
 // size in bytes of the object behind fd, -1 if fd is not a shm descriptor
 static int size_of(int fd) {
@@ -78,10 +78,8 @@ static void rmobj(int fd) {
 
 static int opened(int fd) { return fd >= 0; }
 
-// ===========================================================================
 // shm_open(name, oflag, mode)
-// pre_name != 0 means an object with that name already exists.
-// ===========================================================================
+// pre_name != 0 means an object with that name already exists
 struct open_case {
   char testname[16];
   char *pre_name;
