@@ -286,7 +286,7 @@ int shm_defrag(int compact, struct shm_frag *out) {
     //Isse stale TLB translations flush ho jaati hain, taaki CPU purane
     //virtual-to-physical address translations use na kare.
     if(out->moved) {
-      lcr3(V2P(p->pgdir)); //flush stale translations
+      lcr3(V2P(p->pgdir)); //flush stale tlb translations
     }
   }
 
