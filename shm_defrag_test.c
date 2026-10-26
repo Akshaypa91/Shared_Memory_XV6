@@ -396,7 +396,7 @@ static void run_df(struct df_case *t) {
     drop(c, pc);
     break;
 
-  // Repeated compaction should not leak physical pages.
+  // Repeated compaction should not leak physical pages
   case DF_NO_LEAK: {
     int before, after;
     a = mk(1); pa = at(a); shmdt(pa); shmctl(a, IPC_RMID, 0); // Set up the page table before measuring free pages.
@@ -419,7 +419,7 @@ static void run_df(struct df_case *t) {
     break;
   }
 
-  // A null output pointer should be rejected.
+  // A null output pointer should be rejected
   case DF_NULL_BUF:
     ok = (shmdefrag(1, 0) >= 0);
     break;
