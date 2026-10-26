@@ -3,14 +3,14 @@
 #include "user.h"
 #include "shm.h"
 
-// Expected result of a system call.
+// Expected result of a system call
 #define EXPECT_OK 1
 #define EXPECT_FAIL -1
 
 static char testname[16];
 static int passed, failed;
 
-// Print the result and update the test counters.
+// Print the result and update the test counters
 static void pass(){
   printf(1, "%s pass\n", testname); passed++; 
 }
@@ -18,7 +18,7 @@ static void fail(){
   printf(1, "%s fail\n", testname); failed++; 
 }
 
-// Check whether the call behaved as expected.
+// Check whether the call behaved as expected
 static void verdict(int succeeded, int expected) {
   if((succeeded && (expected == EXPECT_OK)) || (!succeeded && (expected == EXPECT_FAIL))) {
     pass();
