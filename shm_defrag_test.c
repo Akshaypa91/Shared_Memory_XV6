@@ -3,14 +3,14 @@
 #include "user.h"
 #include "shm.h"
 
-//creating the defs ok means the call should succeed and fail means that the call should fail
+// Expected result of a system call.
 #define EXPECT_OK 1
 #define EXPECT_FAIL -1
 
 static char testname[16];
 static int passed, failed;
 
-//creating the pass fail calls basically just print statements also updating the the cnt
+// Print the result and update the test counters.
 static void pass(){
   printf(1, "%s pass\n", testname); passed++; 
 }
@@ -18,7 +18,7 @@ static void fail(){
   printf(1, "%s fail\n", testname); failed++; 
 }
 
-// succeeded is 1 if the call under test succeeded, 0 if it failed.
+// Check whether the call behaved as expected.
 static void verdict(int succeeded, int expected) {
   if((succeeded && (expected == EXPECT_OK)) || (!succeeded && (expected == EXPECT_FAIL))) {
     pass();
@@ -29,9 +29,9 @@ static void verdict(int succeeded, int expected) {
 }
 
 #define PAGE 4096
-#define NOADDR 0 //zero address
+#define NOADDR 0 // Let the kernel choose the address.
 
-// helpers functions
+// Helper functions.
 static int mk(int pages){ 
   return shmget(IPC_PRIVATE, pages * PAGE, 0666);
 }
@@ -47,8 +47,8 @@ static void drop(int id, char *a) {
   }
 }
 
-//find mapping updated address after defragmentation
-// address of segment id after a compaction-> its new one if it was moved
+// Find the segment's address after defragmentation.
+// Return the new address if the segment moved; otherwise, keep the old one.
 static char* newaddr(struct shm_frag *f, int id, char *old) {
   uint i;
   for(i = 0; i < f->moved && i < SHM_FRAG_MAX; i++) {
@@ -59,7 +59,7 @@ static char* newaddr(struct shm_frag *f, int id, char *old) {
   return old; //old address
 }
 
-//free gaps cnt
+// Count the free gaps in the shared-memory area.
 static uint gaps(void) {
   struct shm_frag f;
   shmdefrag(0, &f);
@@ -91,25 +91,25 @@ struct df_case {
   int  scenario;
   int  expected;
 } df_cases[] = {
-  {"defrag.1", DF_REPORT_ONLY, EXPECT_OK}, //report only: nothing moves
-  {"defrag.2", DF_MERGE_TAIL, EXPECT_OK}, //detach last blocks: hole merges into the tail gap
-  {"defrag.3", DF_MERGE_MIDDLE, EXPECT_OK}, //detach two neighbours: they are ONE gap
-  {"defrag.4", DF_BEST_FIT_SMALL, EXPECT_OK }, //1 page goes into the 1-page hole, not the 3-page one
-  {"defrag.5", DF_BEST_FIT_BIG, EXPECT_OK}, //3 pages go into the 3-page hole
-  {"defrag.6", DF_COMPACT_MOVES, EXPECT_OK}, //compaction moves exactly the blocks above the hole
-  {"defrag.7", DF_COMPACT_ADDR, EXPECT_OK }, //moved block lands exactly where the hole was
-  {"defrag.8", DF_COMPACT_ONE_GAP, EXPECT_OK}, // after compaction there is a single gap
-  {"defrag.9", DF_COMPACT_DATA, EXPECT_OK }, // contents survive the move
-  {"defrag.10", DF_ALREADY_COMPACT, EXPECT_OK}, //nothing to do -> 0 moved
-  {"defrag.11", DF_EMPTY, EXPECT_OK }, //no attaches: one gap, whole window
-  {"defrag.12", DF_FIXED_STAYS, EXPECT_OK}, // address chosen by caller is never moved
-  {"defrag.13", DF_FIXED_REPORT, EXPECT_OK}, // ... and other blocks still compact around it
-  {"defrag.14", DF_MANY_HOLES, EXPECT_OK }, //8 attaches / 8 holes -> 7 moved, 1 gap
-  {"defrag.15", DF_NATTCH_SAME, EXPECT_OK}, // shmid_ds.shm_nattch unchanged by a move
-  {"defrag.16", DF_CHILD_PRIVATE, EXPECT_OK}, //child compacts, parent's addresses unchanged, memory still shared
-  {"defrag.17", DF_NO_LEAK, EXPECT_OK}, //many cycles, no physical page lost
-  {"defrag.18", DF_NULL_BUF, EXPECT_FAIL }, //shmdefrag(1, 0) is rejected
-  {"defrag.19", DF_LARGEST_GROWS, EXPECT_OK}, //largest free gap does not shrink
+  {"defrag.1", DF_REPORT_ONLY, EXPECT_OK}, // Check fragmentation without moving anything.
+  {"defrag.2", DF_MERGE_TAIL, EXPECT_OK}, // Free space at the end should merge together.
+  {"defrag.3", DF_MERGE_MIDDLE, EXPECT_OK}, // Two neighbouring holes should count as one gap.
+  {"defrag.4", DF_BEST_FIT_SMALL, EXPECT_OK }, // A small segment should use the smaller hole.
+  {"defrag.5", DF_BEST_FIT_BIG, EXPECT_OK}, // A bigger segment should use the bigger hole.
+  {"defrag.6", DF_COMPACT_MOVES, EXPECT_OK}, // Check which segments move during compaction.
+  {"defrag.7", DF_COMPACT_ADDR, EXPECT_OK }, // The moved segment should fill the empty space.
+  {"defrag.8", DF_COMPACT_ONE_GAP, EXPECT_OK}, // Compaction should leave one continuous gap.
+  {"defrag.9", DF_COMPACT_DATA, EXPECT_OK }, // Data should remain unchanged after moving.
+  {"defrag.10", DF_ALREADY_COMPACT, EXPECT_OK}, // Nothing should move if memory is already compact.
+  {"defrag.11", DF_EMPTY, EXPECT_OK }, // All memory should be free when nothing is attached.
+  {"defrag.12", DF_FIXED_STAYS, EXPECT_OK}, // A segment at a fixed address should stay there.
+  {"defrag.13", DF_FIXED_REPORT, EXPECT_OK}, // Other segments should still move around it.
+  {"defrag.14", DF_MANY_HOLES, EXPECT_OK }, // Check compaction with multiple holes.
+  {"defrag.15", DF_NATTCH_SAME, EXPECT_OK}, // Moving a segment should not change its attach count.
+  {"defrag.16", DF_CHILD_PRIVATE, EXPECT_OK}, // Child compaction should not change the parent's addresses.
+  {"defrag.17", DF_NO_LEAK, EXPECT_OK}, // Repeated compaction should not leak physical pages.
+  {"defrag.18", DF_NULL_BUF, EXPECT_FAIL }, // Passing a null pointer should fail.
+  {"defrag.19", DF_LARGEST_GROWS, EXPECT_OK}, // The largest free gap should not get smaller.
 };
 
 static void run_df(struct df_case *t) {
@@ -120,7 +120,7 @@ static void run_df(struct df_case *t) {
   strcpy(testname, t->testname);
   switch(t->scenario){
 
-  //sirf fragmentation report karna bina kisi mapping ko move kiye
+  // Check fragmentation without moving any mappings.
   case DF_REPORT_ONLY:// A B C, hole at B
     a = mk(1);
     b = mk(1);
@@ -138,7 +138,7 @@ static void run_df(struct df_case *t) {
     drop(c, (char*)-1);
     break;
 
-  //Adjacent free spaces ek hi gap mein count hon
+  // Adjacent free spaces should count as one gap.
   case DF_MERGE_TAIL:// A B C ; detach C then B -> hole joins the tail
     a = mk(1);
     b = mk(1);
@@ -155,7 +155,7 @@ static void run_df(struct df_case *t) {
     drop(c, (char*)-1);
     break;
 
-  //beech mein do adjacent detached segments ko ek gap maana jaaye
+  // Two neighbouring holes in the middle should count as one gap.
   case DF_MERGE_MIDDLE:// A B C D ; detach B and C -> one hole, plus the tail
     a = mk(1);
     b = mk(1);
@@ -175,11 +175,11 @@ static void run_df(struct df_case *t) {
     drop(d, pd);
     break;
 
-  //Ek page segment ko sabse chhote suitable gap mein allocate karna
+  // A one-page segment should use the smallest suitable hole.
   case DF_BEST_FIT_SMALL:
-  //three page segment ko 3-page wale gap mein allocate karna
+  // A three-page segment should use the three-page hole.
   case DF_BEST_FIT_BIG: {
-    // P1 | H1 (3 pages) | P2 | H2 (1 page) | P3     then free H1 and H2
+    // Create a 3-page hole and a 1-page hole, then check which one is used.
     int p1 = mk(1), h1 = mk(3), p2 = mk(1), h2 = mk(1), p3 = mk(1);
     int n;
     char *q1 = at(p1), *x1 = at(h1), *q2 = at(p2), *x2 = at(h2), *q3 = at(p3);
@@ -190,10 +190,10 @@ static void run_df(struct df_case *t) {
     pn = at(n);
 
     if(t->scenario == DF_BEST_FIT_SMALL) {
-      ok = ((uint)pn == (uint)q1 + 5 * PAGE); //the 1-page hole (first-fit would use the 3-page one)
+      ok = ((uint)pn == (uint)q1 + 5 * PAGE); // The one-page segment should use the smaller hole.
     }
     else {
-      ok = ((uint)pn == (uint)q1 + 1 * PAGE); //the 3-page hole
+      ok = ((uint)pn == (uint)q1 + 1 * PAGE); // The three-page segment should use the larger hole.
     }
     drop(n, pn);
     drop(p1, q1);
@@ -204,7 +204,7 @@ static void run_df(struct df_case *t) {
     break;
   }
 
-  //compaction mein kitni mappings move hoti hai
+  // Check which mappings move during compaction.
   case DF_COMPACT_MOVES: //A B C D, hole at B -> C and D move
     a = mk(1);
     b = mk(1);
@@ -224,7 +224,7 @@ static void run_df(struct df_case *t) {
     drop(d, newaddr(&f, d, pd));
     break;
 
-  //mapping ko exact expected address par move kiya jaaye
+  // Check that a mapping moves to the expected address.
   case DF_COMPACT_ADDR: //A B C, hole at B -> C lands on B's old address
     a = mk(1);
     b = mk(1);
@@ -242,7 +242,7 @@ static void run_df(struct df_case *t) {
     drop(c, newaddr(&f, c, pc));
     break;
 
-  //compaction ke baad saare free gaps merge hokar ek continuous gap ban jaayein
+  // Compaction should leave one continuous free gap.
   case DF_COMPACT_ONE_GAP:
     a = mk(1);
     b = mk(1);
@@ -255,7 +255,7 @@ static void run_df(struct df_case *t) {
     pd = at(d);
 
     shmdt(pa);
-    shmdt(pc); //two holes
+    shmdt(pc); // Leave two separate holes before compaction.
     shmdefrag(1, &f);
     ok = (f.gaps_before == 3 && f.gaps_after == 1 && f.largest_after == f.free_bytes);
     drop(a, (char*)-1);
@@ -264,7 +264,7 @@ static void run_df(struct df_case *t) {
     drop(d, newaddr(&f, d, pd));
     break;
 
-  //move ke baad shared memory data safe rahe
+  // Data should remain unchanged after a mapping moves.
   case DF_COMPACT_DATA:
     a = mk(1);
     b = mk(1);
@@ -282,7 +282,7 @@ static void run_df(struct df_case *t) {
     drop(c, newaddr(&f, c, pc));
     break;
 
-  //Jab already compact ho toh unnecessary movement na ho
+  // Nothing should move if memory is already compact.
   case DF_ALREADY_COMPACT:
     a = mk(1);
     b = mk(1);
@@ -294,14 +294,14 @@ static void run_df(struct df_case *t) {
     drop(b, pb);
     break;
 
-  //jab koi shared memory segment attached nahi hai
+  // Check the shared-memory area when nothing is attached.
   case DF_EMPTY:
     shmdefrag(1, &f);
     ok = (f.moved == 0 && f.gaps_before == 1 && f.free_bytes == SHM_TOP - SHM_BASE &&
           f.largest_before == SHM_TOP - SHM_BASE);
     break;
 
-  //Caller ke manually selected address ko move na kiya jaye
+  // A mapping at a fixed address should stay there.
   case DF_FIXED_STAYS: //B sits at an address the caller chose
     a = mk(1);
     b = mk(1);
@@ -316,7 +316,7 @@ static void run_df(struct df_case *t) {
     drop(b, pb);
     break;
 
-  //Ffixed mapping ko chhodkar dusri mappings compact ho sakti hain
+  // Other mappings should still be able to move around a fixed one.
   case DF_FIXED_REPORT: //A(kernel) B(fixed far away) C(kernel); free A
     a = mk(1);
     b = mk(1);
@@ -334,7 +334,7 @@ static void run_df(struct df_case *t) {
     drop(c, newaddr(&f, c, pc));
     break;
 
-  //Bahut sare segments aur holes ke saath compaction
+  // Check compaction with multiple segments and holes.
   case DF_MANY_HOLES: { //16 one-page segments, free every odd one
     int id[16]; char *p[16];
     for(i = 0; i < 16; i++){
@@ -352,7 +352,7 @@ static void run_df(struct df_case *t) {
     break;
   }
 
-  //virtual mapping move karne se segment ka attachment cnt change na ho
+  // Moving a mapping should not change the attachment count.
   case DF_NATTCH_SAME: {
     struct shmid_ds ds;
     a = mk(1);
@@ -371,8 +371,8 @@ static void run_df(struct df_case *t) {
     break;
   }
 
-  //child process ki compaction parent ke virtual addresses ko change na
-  //kare lekin shared physical memory ka data common rahe
+  // Compaction in the child should not change the parent's virtual addresses,
+  // and both processes should still see the same shared data.
   case DF_CHILD_PRIVATE:
     a = mk(1);
     b = mk(1);
@@ -386,20 +386,20 @@ static void run_df(struct df_case *t) {
     shmdt(pb);
     if(fork() == 0){
       shmdefrag(1, &f);
-      if(f.moved == 1) strcpy((char*)f.moves[0].to, "child");//write through the NEW address
+      if(f.moved == 1) strcpy((char*)f.moves[0].to, "child");// Write through the updated address.
       exit();
     }
     wait();
-    ok = (strcmp(pc, "child") == 0 && gaps() == 2); //parent: same address, still a hole
+    ok = (strcmp(pc, "child") == 0 && gaps() == 2); // The parent's address stays the same, and the hole remains.
     drop(a, pa);
     drop(b, (char*)-1);
     drop(c, pc);
     break;
 
-  //repeated compaction ke dauraan physical pages leak na ho
+  // Repeated compaction should not leak physical pages.
   case DF_NO_LEAK: {
     int before, after;
-    a = mk(1); pa = at(a); shmdt(pa); shmctl(a, IPC_RMID, 0); //warm up the page-table page
+    a = mk(1); pa = at(a); shmdt(pa); shmctl(a, IPC_RMID, 0); // Set up the page table before measuring free pages.
     before = freepages();
     for(i = 0; i < 100; i++){
       a = mk(1);
@@ -419,12 +419,12 @@ static void run_df(struct df_case *t) {
     break;
   }
 
-  //null output pointer ko reject kiya jaye
+  // A null output pointer should be rejected.
   case DF_NULL_BUF:
     ok = (shmdefrag(1, 0) >= 0);
     break;
 
-  //compaction ke baad sabse bada free gap chhota na ho
+  // The largest free gap should not shrink after compaction.
   case DF_LARGEST_GROWS:
     a = mk(1);
     b = mk(1);
