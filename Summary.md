@@ -2,7 +2,7 @@
 
 ## Implemented
 
-### System V shared memory
+### system v shared memory
 - `shmget`: create or look up a segment by key, `IPC_CREAT`, `IPC_EXCL`, `IPC_PRIVATE`; size rounded up to whole pages; size 0 and sizes above 16 pages refused; asking for a bigger size than an existing segment refused.
 - `shmat`: attach at a kernel-chosen address or at an address the caller picks (must be page aligned, inside the window, and unused); `SHM_RDONLY` supported; the same segment can be attached more than once.
 - `shmdt`: detach by address; detaching twice or detaching an address that was never attached fails.
