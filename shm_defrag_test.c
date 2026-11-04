@@ -31,7 +31,7 @@ static void verdict(int succeeded, int expected) {
 #define PAGE 4096
 #define NOADDR 0 // Let the kernel choose the address.
 
-// Helper functions.
+// Helper functions
 static int mk(int pages){ 
   return shmget(IPC_PRIVATE, pages * PAGE, 0666);
 }

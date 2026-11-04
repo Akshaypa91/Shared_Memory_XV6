@@ -61,6 +61,7 @@ struct shm_frag{
   uint moved; //number of attaches that were moved
   struct shm_move moves[SHM_FRAG_MAX];
 };
+
 #ifdef XV6_KERNEL_SHM
 //Kernel-private segment descriptor (not visible to user programs)
 struct shm {

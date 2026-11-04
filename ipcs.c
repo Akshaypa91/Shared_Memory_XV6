@@ -30,10 +30,9 @@ int main(int argc, char *argv[]) {
     printperm(ds.shm_perm.mode & SHM_MODE_MASK); //permission bits
     //segment size, physical page cnt, current attachments, creator process PID,
     //last recorder process PID, dest deletion pending status indicate
-    printf(1, "%d\t %d\t %d\t %d\t%d %s\n", ds.shm_segsz, ds.shm_npages, ds.shm_nattch, 
-            ds.shm_cpid, ds.shm_lpid,  (ds.shm_perm.mode & SHM_DEST) ? "dest" : "");
+    printf(1, "%d\t %d\t %d\t %d\t %d %s\n", ds.shm_segsz, ds.shm_npages, ds.shm_nattch, 
+            ds.shm_cpid, ds.shm_lpid, (ds.shm_perm.mode & SHM_DEST) ? "dest" : "");
   }
   //print segment count and available free physical pages, segment singular/plural
   printf(1, "(%d segment%s, %d free physical pages)\n", n, n == 1 ? "" : "s", freepages());
   exit();
-}
