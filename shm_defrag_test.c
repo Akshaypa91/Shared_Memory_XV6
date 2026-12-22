@@ -3,14 +3,14 @@
 #include "user.h"
 #include "shm.h"
 
-// Expected result of a system call.
+// Expected result of a system call
 #define EXPECT_OK 1
 #define EXPECT_FAIL -1
 
 static char testname[16];
 static int passed, failed;
 
-// Print the result and update the test counters.
+// Print the result and update the test counters
 static void pass(){
   printf(1, "%s pass\n", testname); passed++; 
 }
@@ -18,7 +18,7 @@ static void fail(){
   printf(1, "%s fail\n", testname); failed++; 
 }
 
-// Check whether the call behaved as expected.
+// Check whether the call behaved as expected
 static void verdict(int succeeded, int expected) {
   if((succeeded && (expected == EXPECT_OK)) || (!succeeded && (expected == EXPECT_FAIL))) {
     pass();
@@ -31,7 +31,7 @@ static void verdict(int succeeded, int expected) {
 #define PAGE 4096
 #define NOADDR 0 // Let the kernel choose the address.
 
-// Helper functions
+// Helper functions.
 static int mk(int pages){ 
   return shmget(IPC_PRIVATE, pages * PAGE, 0666);
 }
@@ -396,7 +396,7 @@ static void run_df(struct df_case *t) {
     drop(c, pc);
     break;
 
-  // Repeated compaction should not leak physical pages
+  // Repeated compaction should not leak physical pages.
   case DF_NO_LEAK: {
     int before, after;
     a = mk(1); pa = at(a); shmdt(pa); shmctl(a, IPC_RMID, 0); // Set up the page table before measuring free pages.
@@ -419,7 +419,7 @@ static void run_df(struct df_case *t) {
     break;
   }
 
-  // A null output pointer should be rejected
+  // A null output pointer should be rejected.
   case DF_NULL_BUF:
     ok = (shmdefrag(1, 0) >= 0);
     break;
