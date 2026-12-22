@@ -1,4 +1,3 @@
-
 //proposed format for code testing
 
 // #include <stdio.h>

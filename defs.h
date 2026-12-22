@@ -19,9 +19,16 @@ char*           shmat(int shmid, void *shmaddr, int shmflg);
 int             shmdt(void *shmaddr);
 int             shmctl(int shmid, int cmd, struct shmid_ds *buf);
 int             shminfo(int slot, struct shmid_ds *buf);
+struct          shm_frag;                                          
+int             shm_defrag(int compact, struct shm_frag *out);   
 int             shm_fork(struct proc *parent, struct proc *child);
 void            shm_detach_all(struct proc *p, pde_t *pgdir);
+int             shm_open_obj(char *name, int oflag, int mode);
+void            shm_close_obj(int shmid);
+int             shm_truncate(int shmid, int len);
+int             shm_obj_size(int shmid);
 int             kfreepages(void);
+
 
 // bio.c
 void            binit(void);

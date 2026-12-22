@@ -42,6 +42,7 @@ struct shm_mapping {
   int size;//segment size in bytes
   int used;// slot in use?
   int rdonly;//attached with SHM_RDONLY
+  int fixed;
 };
 
 // Per-process state

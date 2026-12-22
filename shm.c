@@ -22,13 +22,14 @@ fork) therefore calls shm_detach_all() first.
 #define XV6_KERNEL_SHM
 #include "shm.h"
 #include "proc.h"
+#include "fcntl.h"
 
 pte_t *walkpgdir(pde_t *pgdir, const void *va, int alloc);
 
 static struct {
   struct spinlock lock;
   struct shm seg[SHM_MAX];
-  int next_seq; // bumped on every create; makes shmids unique
+  int next_seq; //bumped on every create; makes shmids unique
 } shmtab;
 
 void shminit(void) {
@@ -47,6 +48,12 @@ static struct shm* seg_by_id(int shmid) {
     return s; //return live segment id
   }
   return 0; //if id is stale or invalid
+}
+
+//A segment may be freed only when nobody maps it AND nobody holds an open
+//POSIX file descriptor for it.
+static int seg_idle(struct shm *s) {
+  return s->refcnt == 0 && s->fdref == 0;
 }
 
 //Free the physical pages and recycle the slot.
@@ -88,12 +95,13 @@ static int map_pages(pde_t *pgdir, uint va, struct shm *s, int perm) {
 }
 
 //Is [va, va+npages*PGSIZE) completely unused in this address space?
+//actual page table ke PTEs check karta hai
 static int range_free(struct proc *p, uint va, uint npages) {
   if(va < SHM_BASE || va + npages*PGSIZE > SHM_TOP || va + npages*PGSIZE < va){
     return 0;
   }
   for(uint i = 0; i < npages; i++){
-    pte_t *pte = walkpgdir(p->pgdir, (char*)(va + i*PGSIZE), 0);
+    pte_t *pte = walkpgdir(p->pgdir, (char*)(va + i*PGSIZE), 0); //pte pointer
     if(pte && (*pte & PTE_P)) {
       return 0;
     }
@@ -101,14 +109,193 @@ static int range_free(struct proc *p, uint va, uint npages) {
   return 1;
 }
 
-//First-fit search for a free virtual range in the shared-memory window.
+struct range{
+  uint start,end;
+};
+
+//calculate required pages from segment size
+static uint map_pages_of(struct shm_mapping *m){
+  return (m->size + PGSIZE - 1) / PGSIZE;
+}
+
+//Occupied ranges of p sorted by start address, ignoring record "skip"
+//(-1 = ignore none). Returns how many ranges.
+//process ki shared memory mappings collect karta hai aur unhe starting
+//address ke order me sort karta hai
+static int occupied(struct proc *p, int skip, struct range *r) {
+  int i, j, n = 0;
+  for(i = 0; i < SHM_MAX; i++){
+    struct shm_mapping *m = &p->shm_maps[i];
+    if(!m->used || i == skip) continue;
+    struct range x = {m->addr, m->addr + map_pages_of(m) * PGSIZE};
+    for(j = n; j > 0 && r[j-1].start > x.start; j--) {
+      r[j] = r[j-1];
+    }
+    r[j] = x;
+    n++;
+  }
+  return n;
+}
+
+//Walk the gaps of the window. Calls nothing; fills gap[] (start, end) and
+//returns the number of gaps. gap[] needs SHM_MAX + 1 entries.
+//occupied ranges ke beech ke free spaces calculate karta hai
+static int gaps_of(struct proc *p, int skip, struct range *gap) {
+  struct range r[SHM_MAX];
+  int n = occupied(p, skip, r), i, g = 0;
+  uint cur = SHM_BASE;
+  for(i = 0; i < n; i++){
+    if(r[i].start > cur){
+      gap[g].start = cur;
+      gap[g].end = r[i].start;
+      g++;
+    }
+    if(r[i].end > cur) {
+      cur = r[i].end;
+    }
+  }
+  if(cur < SHM_TOP){
+    gap[g].start = cur;
+    gap[g].end = SHM_TOP;
+    g++;
+  }
+  return g;
+}
+
+
+//Totals: free bytes, number of gaps, largest gap
+//ye gaps_of() ka result use karke teen cheezein calculate karta hai
+//total free bytes, total free gaps, largest free gap.Ye vslue shm_frag me use hoti hai
+static void gap_stats(struct proc *p, uint *freeb, uint *ngaps, uint *largest) {
+  struct range gap[SHM_MAX + 1];
+  int g = gaps_of(p, -1, gap), i;
+  *freeb = 0; *largest = 0; *ngaps = g;
+  for(i = 0; i < g; i++){
+    uint len = gap[i].end - gap[i].start;
+    *freeb += len;
+    if(len > *largest) *largest = len;
+  }
+}
+
+//BEST-fit: the smallest gap that still holds npages (lowest address on a
+//tie). The block goes to the bottom of that gap. Big gaps are kept whole,
+//small gaps get used up first.  Returns 0 if nothing fits.
 static uint find_va(struct proc *p, uint npages) {
-  for(uint va = SHM_BASE; va + npages*PGSIZE <= SHM_TOP; va += PGSIZE){
-    if(range_free(p, va, npages)) {
-      return va;
+  struct range gap[SHM_MAX + 1];
+  int g = gaps_of(p, -1, gap), i, best = -1;
+  uint need = npages * PGSIZE;
+
+  for(i = 0; i < g; i++){
+    uint len = gap[i].end - gap[i].start;
+    if(len >= need && (best < 0 || len < gap[best].end - gap[best].start)) {
+      best = i;
+    }
+  }
+
+  if(best < 0) return 0;
+
+  if(!range_free(p, gap[best].start, npages)) {
+    panic("find_va: gap list and page table disagree");
+  }
+  return gap[best].start;
+}
+
+//LOWEST-fit for compaction: the first gap (lowest address) that holds
+//npages, pretending record "skip" is not mapped.
+static uint lowest_va(struct proc *p, int skip, uint npages) {
+  struct range gap[SHM_MAX + 1];
+  int g = gaps_of(p, skip, gap);
+
+  for(int i = 0; i < g; i++) {
+    if(gap[i].end - gap[i].start >= npages * PGSIZE) {
+      return gap[i].start;
     }
   }
   return 0;
+}
+
+
+//Defragment the shared window of the calling process.
+//compact == 0: only report.   compact != 0: slide every attach whose
+//address the KERNEL chose down to the lowest free spot, then report.
+//Attaches at an address the caller chose (shmat(id, addr, ...)) are never
+//moved. Only the address of an attach changes: the physical pages and their
+//contents stay. Returns the number of attaches moved, -1 on a bad argument.
+int shm_defrag(int compact, struct shm_frag *out) {
+  struct proc *p = myproc(); //current calling process structure
+  int order[SHM_MAX]; //movable shared mem mappings ke indices store karta hai
+  int n = 0; //movable mapping cnt
+  int i, j;
+
+  acquire(&shmtab.lock); //lock acquire
+  memset(out, 0, sizeof(*out)); //output str ko zero initialize, isse purane ya garbage values result mein nahi aayengi
+  //calc initial fragmentation statistics
+  gap_stats(p, &out->free_bytes, &out->gaps_before, &out->largest_before);
+
+  if(compact){
+    //kernel-placed attaches, lowest address first
+    for(i = 0; i < SHM_MAX; i++){
+      //sort movable mappings
+      if(!p->shm_maps[i].used || p->shm_maps[i].fixed) continue;
+
+      //mapping indices ko ascending virtual-address order mein insert karta hai
+      for(j = n; j > 0 && p->shm_maps[order[j-1]].addr > p->shm_maps[i].addr; j--) {
+        order[j] = order[j-1];
+      }
+      order[j] = i;
+      n++;
+    }
+
+    //find new address for each mapping
+    for(j = 0; j < n; j++){
+      struct shm_mapping *m = &p->shm_maps[order[j]]; //curr mapping record
+      struct shm *s = seg_by_id(m->shmid); //us mapping ka shared mem seg find karta hai
+      //if segment not found then kernal get fatal error
+      if(s == 0) panic("shm_defrag: segment vanished");
+
+      //find lower address for each mapping
+      uint to = lowest_va(p, order[j], s->npages); //find lowest suitable address
+      if(to == 0 || to >= m->addr) continue; //already as low as it can go
+
+      //decide permissions
+      int perm = m->rdonly ? PTE_U : (PTE_U | PTE_W);
+      uint from = m->addr; //old va
+
+      //remove old mapping
+      unmap_pages(p->pgdir, from, s->npages); //remove va & pa ke beech ki mapping
+
+      //Create mappping at new address
+      if(map_pages(p->pgdir, to, s, perm) < 0){
+        //could not allocate a page table page: put the attach back, old address pr
+        if(map_pages(p->pgdir, from, s, perm) < 0) {
+          panic("shm_defrag: cannot restore mapping");
+        }
+        continue;
+      }
+      m->addr = to; //update new va
+      //Move records
+      if(out->moved < SHM_FRAG_MAX){
+        out->moves[out->moved].shmid = m->shmid;
+        out->moves[out->moved].from = from;
+        out->moves[out->moved].to = to;
+      }
+      out->moved++;
+    }
+
+    //agar kam se kam ek mapping move hui hai, toh lcr3() current process
+    //ka page directory reload karta hai.
+    //Isse stale TLB translations flush ho jaati hain, taaki CPU purane
+    //virtual-to-physical address translations use na kare.
+    if(out->moved) {
+      lcr3(V2P(p->pgdir)); //flush stale tlb translations
+    }
+  }
+
+  //calc after compaction gaps cnt and largest free gap 
+  uint fb; //receive final free bytes
+  gap_stats(p, &fb, &out->gaps_after, &out->largest_after);
+  release(&shmtab.lock);
+  return out->moved; //return successfull moves cnt
 }
 
 //shmget 1st system call
@@ -226,6 +413,12 @@ char* shmat(int shmid, void *shmaddr, int shmflg) {
     return (char*)-1;
   }
 
+  //a POSIX object that was never ftruncate()d has no pages to map
+  if(s->npages == 0) {
+    release(&shmtab.lock);
+    return (char*)-1;
+  }
+
   //find free slot in process mapping table
   for(i = 0; i < SHM_MAX; i++) {
     if(!p->shm_maps[i].used){
@@ -280,11 +473,12 @@ char* shmat(int shmid, void *shmaddr, int shmflg) {
   }
 
   //Mapping successful hone ke baad attachment record save hota hai
-  m->used   = 1; //slot occupied
-  m->shmid  = shmid; //which segment attached
-  m->addr   = va; //mapping starting va
-  m->size   = s->size; //segment size
+  m->used = 1; //slot occupied
+  m->shmid = shmid; //which segment attached
+  m->addr = va; //mapping starting va
+  m->size = s->size; //segment size
   m->rdonly = (shmflg & SHM_RDONLY) ? 1 : 0; //check attachment is read only or not?
+  m->fixed = (shmaddr != 0); //caller chose the address -> defrag must not move it
   
   //update reference count and then return address
   s->refcnt++; //seg active attachment cnt
@@ -339,7 +533,7 @@ int shmdt(void *shmaddr) {
   s->lpid = p->pid;
   s->dtime = ticks;
   //when refcnt is zero and mark for delection 
-  if(s->refcnt == 0 && s->marked_for_del) {
+  if(seg_idle(s) && s->marked_for_del) {
      seg_destroy(s); //physical pages free karta hai aur segment descriptor reset karta hai
   }
 
@@ -394,7 +588,7 @@ int shmctl(int shmid, int cmd, struct shmid_ds *buf) {
       //free pages after last process detaches.
       s->marked_for_del = 1;
       s->ctime = ticks;
-      if(s->refcnt == 0){ //if not active any process you can free phycal pages
+      if(seg_idle(s)){ //if not active any process you can free phycal pages
         seg_destroy(s);
       }
       break;
@@ -503,12 +697,12 @@ void shm_detach_all(struct proc *p, pde_t *pgdir) {
     unmap_pages(pgdir, m->addr, s->npages);
     m->used = 0; //process attachment record free
     s->refcnt--; //active attachments cnt decrement
-    s->lpid  = p->pid; //last detaching process PID
+    s->lpid = p->pid; //last detaching process PID
     s->dtime = ticks; //detach time
 
     //agar koi attachment nahi bacha aur segment deletion ke liye mark hua
     //hai, tab seg_destroy() physical pages free karta hai
-    if(s->refcnt == 0 && s->marked_for_del) {
+    if(seg_idle(s) && s->marked_for_del) {
       seg_destroy(s);
     }
   }
@@ -516,5 +710,206 @@ void shm_detach_all(struct proc *p, pde_t *pgdir) {
 }
 
 
-
 //exec() ke case me old page directory ko clean karna hota hai, new ko nahi.
+
+
+// POSIX shared memory
+//A POSIX object is a normal struct shm that also has a name, starts with
+//size 0, and is referenced by open file descriptors (fdref) as well as by
+//attaches (refcnt).
+
+//Portable POSIX names: "/" followed by 1..SHM_NAME_MAX-2 characters, no
+//further "/".
+//check posix style names validation
+//valid return 1 and for invalid return 0
+static int name_ok(const char *name) {
+  int n = 0;
+  if(name[0] != '/') { //start me slash hona compusolry hai
+    return 0;
+  }
+  
+  for(n = 1; name[n]; n++) {
+    if(name[n] == '/') return 0; //terminate loop
+    if(n >= SHM_NAME_MAX - 1) { ////maximum 31 char name allowed
+      return 0;
+    }
+  }
+  return n >= 2; //slash ke bad ik character hona compulsory hai
+}
+
+//Open or create the object called "name" Returns its shmid and takes one
+//descriptor reference (fdref), or returns -1.
+//name validate, existing obj search karta hai, O_CREAT | O_EXCL ke sath
+//existing name ho to fail karta hai, missing obj and O_CREAT absent ho to fail,
+//if free slot found then new object create karta, increment fdref  and
+//return object id
+int shm_open_obj(char *name, int oflag, int mode) {
+  struct shm *s; //points to shared mem table ke ik object
+  int i; //table idx
+  int id;//object id
+
+  if(!name_ok(name)) return -1;
+
+  acquire(&shmtab.lock);
+  //check pure shared mem table ka each slot 
+  for(i = 0; i < SHM_MAX; i++){
+    s = &shmtab.seg[i];
+    //check existing object tab match
+    if(s->used && !s->marked_for_del && s->name[0] && strncmp(s->name, name, SHM_NAME_MAX) == 0){
+      //check O_CREAT | O_EXCL specific flag set hai ya nahi
+      //object already exist karta hai to -1
+      if((oflag & O_CREAT) && (oflag & O_EXCL)){
+        release(&shmtab.lock);
+        return -1; //exists, caller demanded a new one
+      }
+      s->fdref++; //object open file descriptor
+      id = s->id; //copy obj id
+      release(&shmtab.lock);
+      return id;//retunrn obj id
+      //imp--> existing object open karne par naya shared-memory object
+      //create nahi hota vahi object dobara reference hota hai.
+    }
+  }
+
+  //if object not found and )_CREaT bhi nhi hai
+  if(!(oflag & O_CREAT)){
+    release(&shmtab.lock);
+    return -1; // missing and not asked to create
+  }
+
+  //find free slot
+  for(i = 0; i < SHM_MAX; i++) {
+    if(!shmtab.seg[i].used) break;
+  }
+  //no free slot found
+  if(i == SHM_MAX){
+    release(&shmtab.lock);
+    return -1;//table full
+  }
+
+  //initialize new object
+  s = &shmtab.seg[i]; //s points to free slot
+  memset(s, 0, sizeof(*s));
+  s->used = 1;
+  s->id = i + SHM_MAX * (++shmtab.next_seq); //generate new id
+  s->key = IPC_PRIVATE;// never found by shmget(key)
+  s->size = 0;
+  s->npages = 0;
+  s->mode = mode & SHM_MODE_MASK; //permission bits ko allowed mask se filter karta
+  s->cpid = myproc() ? myproc()->pid : 0; //curr process available hai to uska PID creator PID ke roop me store hota hai
+  s->ctime = ticks;
+  s->fdref = 1; //initial open descriptor
+  safestrcpy(s->name, name, SHM_NAME_MAX); //obj name ko bounded buffer mein copy karta
+  id = s->id;
+  release(&shmtab.lock);
+  return id;
+}
+
+//A descriptor for object "shmid" has been closed (last reference to its
+//struct file). Free the object if it was unlinked/removed and nothing else
+//uses it
+//close descriptor
+void shm_close_obj(int shmid) {
+  struct shm *s;
+
+  acquire(&shmtab.lock);
+  s = seg_by_id(shmid); //find shared mem table segment from object id
+  if(s == 0) {///if not found
+    panic("shm_close_obj: object vanished");
+  }
+  s->fdref--; //decrease open descriptor ref cnt
+  //destroy when refcnt = 0, fdref = 0, marked_for_del = 1
+  if(seg_idle(s) && s->marked_for_del) {
+    seg_destroy(s);
+  }
+  release(&shmtab.lock);
+}
+
+//ftruncate on a shared-memory descriptor: make the object exactly len bytes
+//Growing allocates zero filled pages, shrinking frees the pages above len.
+//Refused (-1) when len is -ve or above SHM_MAX_PAGES pages, or when the
+//size would change while the object is attached somewhere.
+//(an existing mapping always covers the whole object).
+int shm_truncate(int shmid, int len) {
+  struct shm *s;
+  uint newpages, i, j;
+
+  //fail when -ve size and max capacity reach
+  if(len < 0 || (uint)len > SHM_MAX_PAGES * PGSIZE) {
+    return -1;
+  }
+
+  //calc required pages
+  newpages = ((uint)len + PGSIZE - 1) / PGSIZE;
+
+  //find segment
+  acquire(&shmtab.lock);
+  if((s = seg_by_id(shmid)) == 0){ //obj not found
+    release(&shmtab.lock);
+    return -1;
+  }
+
+  /* Agar object currently kisi process mein attached hai aur page count
+  change hone wali hai, toh resize reject hota hai.
+  Kyun? existing virtual-memory mapping purane size ke according bani hai.
+  page count badalne ya ghatane se active mappings inconsistent ho sakti hain.
+  Note-> Ye check page count compare karta hai, exact byte size nahi. Agar
+  requested length same page count mein hai, toh logical size change allowed
+  hai.*/
+  //attached object ka size change rokna
+  if(newpages != s->npages && s->refcnt > 0){
+    release(&shmtab.lock);
+    return -1;// would invalidate live mappings
+  }
+
+  //agar extra pages chahiye, toh loop old page count se new page count
+  //tak chalta hai. Har iteration mein kalloc() ek physical page allocate
+  //karta hai
+  if(newpages > s->npages){
+    for(i = s->npages; i < newpages; i++){
+      s->pages[i] = kalloc();
+      //if kalloc failed
+      if(s->pages[i] == 0){
+        for(j = s->npages; j < i; j++){//roll back: all or nothing
+          kfree(s->pages[j]);
+          s->pages[j] = 0;
+        }
+        release(&shmtab.lock);
+        return -1;
+      }
+      memset(s->pages[i], 0, PGSIZE);
+    }
+  }
+  //object shrink
+  else {
+    //if requested page cnt kam hai
+    //agar newpages curr pages se kam hain to extra pages free kiye jate hai
+    for(i = newpages; i < s->npages; i++){
+      kfree(s->pages[i]);
+      s->pages[i] = 0;
+    }
+  }
+  //if operation is successfull then update metadata
+  s->npages = newpages;
+  s->size = len;
+  s->ctime = ticks;
+  release(&shmtab.lock);
+  return 0;
+}
+
+//Size in bytes of the object behind a descriptor (used by fstat).
+int shm_obj_size(int shmid) {
+  struct shm *s;
+  int size;
+
+  acquire(&shmtab.lock);
+  //obj is missing
+  if((s = seg_by_id(shmid)) == 0){
+    release(&shmtab.lock);
+    return -1;
+  }
+  //object found 
+  size = s->size;
+  release(&shmtab.lock);
+  return size;
+}

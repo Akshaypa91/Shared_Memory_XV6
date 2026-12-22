@@ -442,3 +442,51 @@ sys_pipe(void)
   fd[1] = fd1;
   return 0;
 }
+
+// shm_open(name, oflag, mode): open (or create) a POSIX shared-memory object
+// and return a file descriptor for it.
+int
+sys_shm_open(void)
+{
+  char *name;
+  int oflag, mode, id, fd;
+  struct file *f;
+
+  if(argstr(0, &name) < 0 || argint(1, &oflag) < 0 || argint(2, &mode) < 0)
+    return -1;
+  if(oflag & O_WRONLY)              // POSIX: only O_RDONLY or O_RDWR
+    return -1;
+
+  // Reserve the file structure and the descriptor first, so a process
+  // that is out of descriptors cannot leave a freshly created object behind.
+  if((f = filealloc()) == 0)
+    return -1;
+  if((fd = fdalloc(f)) < 0){
+    fileclose(f);                   // still FD_NONE: just frees the slot
+    return -1;
+  }
+  if((id = shm_open_obj(name, oflag, mode)) < 0){   // takes one fd reference
+    myproc()->ofile[fd] = 0;
+    fileclose(f);
+    return -1;
+  }
+  f->type = FD_SHM;
+  f->shmid = id;
+  f->readable = 1;
+  f->writable = (oflag & O_RDWR) ? 1 : 0;
+  return fd;
+}
+
+// ftruncate(fd, length): set the size of a shared-memory object.
+int
+sys_ftruncate(void)
+{
+  struct file *f;
+  int len;
+
+  if(argfd(0, 0, &f) < 0 || argint(1, &len) < 0)
+    return -1;
+  if(f->type != FD_SHM || !f->writable)
+    return -1;
+  return shm_truncate(f->shmid, len);
+}

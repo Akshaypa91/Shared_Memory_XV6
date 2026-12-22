@@ -1,5 +1,6 @@
 struct stat;
 struct shmid_ds;
+struct shm_frag;
 struct rtcdate;
 
 // system calls
@@ -30,6 +31,9 @@ int shmdt(void *shmaddr);
 int shmctl(int shmid, int cmd, struct shmid_ds *buf);
 int shminfo(int slot, struct shmid_ds *buf);
 int freepages(void);
+int shmdefrag(int compact, struct shm_frag *out);
+int shm_open(const char *name, int oflag, int mode);
+int ftruncate(int fd, int length);
 
 // ulib.c
 int stat(const char*, struct stat*);
