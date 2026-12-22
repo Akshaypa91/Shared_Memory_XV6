@@ -3,6 +3,7 @@
 //
 
 #include "types.h"
+#include "stat.h"
 #include "defs.h"
 #include "param.h"
 #include "fs.h"
@@ -77,6 +78,8 @@ fileclose(struct file *f)
     iput(ff.ip);
     end_op();
   }
+  else if(ff.type == FD_SHM)
+    shm_close_obj(ff.shmid);
 }
 
 // Get metadata about file f.
@@ -87,6 +90,17 @@ filestat(struct file *f, struct stat *st)
     ilock(f->ip);
     stati(f->ip, st);
     iunlock(f->ip);
+    return 0;
+  }
+  if(f->type == FD_SHM){
+    int size = shm_obj_size(f->shmid);
+    if(size < 0)
+      return -1;
+    st->type = T_FILE;
+    st->dev = 0;
+    st->ino = f->shmid;   // lets a program learn the System V id of the object
+    st->nlink = 1;
+    st->size = size;
     return 0;
   }
   return -1;
@@ -100,6 +114,8 @@ fileread(struct file *f, char *addr, int n)
 
   if(f->readable == 0)
     return -1;
+  if(f->type == FD_SHM)
+    return -1; // shared memory is used through mmap, not read()
   if(f->type == FD_PIPE)
     return piperead(f->pipe, addr, n);
   if(f->type == FD_INODE){
@@ -121,6 +137,8 @@ filewrite(struct file *f, char *addr, int n)
 
   if(f->writable == 0)
     return -1;
+  if(f->type == FD_SHM)
+    return -1; // shared memory is used through mmap, not write()
   if(f->type == FD_PIPE)
     return pipewrite(f->pipe, addr, n);
   if(f->type == FD_INODE){

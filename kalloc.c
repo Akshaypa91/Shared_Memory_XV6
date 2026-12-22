@@ -76,6 +76,19 @@ kfree(char *v)
     release(&kmem.lock);
 }
 
+//count free physical pages (diagnostics / leak tests)
+int kfreepages(void) {
+  struct run *r; //free list ke current node ko point karta hai
+  int n = 0;//page cnt start from zero
+
+  acquire(&kmem.lock);
+  for(r = kmem.freelist; r; r = r->next) { //har free list node par move karta hai
+    n++; //cnt node
+  }
+  release(&kmem.lock);
+  return n; //return free pages cnt
+}
+
 // Allocate one 4096-byte page of physical memory.
 // Returns a pointer that the kernel can use.
 // Returns 0 if the memory cannot be allocated.

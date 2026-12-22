@@ -100,6 +100,9 @@ exec(char *path, char **argv)
   curproc->tf->eip = elf.entry;  // main
   curproc->tf->esp = sp;
   switchuvm(curproc);
+  // exec() discards the old address space, so detach every segment first
+  // (System V semantics); otherwise freevm() would free shared pages.
+  shm_detach_all(curproc, oldpgdir);
   freevm(oldpgdir);
   return 0;
 

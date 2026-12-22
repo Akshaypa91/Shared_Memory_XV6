@@ -21,3 +21,11 @@
 #define SYS_mkdir  20
 #define SYS_close  21
 #define SYS_shmget 22
+#define SYS_shmat 23
+#define SYS_shmdt 24
+#define SYS_shmctl 25
+#define SYS_shminfo 26
+#define SYS_freepages 27
+#define SYS_shmdefrag 28
+#define SYS_shm_open  29
+#define SYS_ftruncate 30

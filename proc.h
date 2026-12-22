@@ -1,3 +1,4 @@
+#include "shm.h"
 // Per-CPU state
 struct cpu {
   uchar apicid;                // Local APIC ID
@@ -34,6 +35,16 @@ struct context {
 
 enum procstate { UNUSED, EMBRYO, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+
+struct shm_mapping {
+  int shmid;//which segment
+  uint addr;//user virtual address of the attach
+  int size;//segment size in bytes
+  int used;// slot in use?
+  int rdonly;//attached with SHM_RDONLY
+  int fixed;
+};
+
 // Per-process state
 struct proc {
   uint sz;                     // Size of process memory (bytes)
@@ -49,6 +60,7 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  struct shm_mapping shm_maps[SHM_MAX];
 };
 
 // Process memory is laid out contiguously, low addresses first:

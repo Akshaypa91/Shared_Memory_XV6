@@ -1,4 +1,6 @@
 struct stat;
+struct shmid_ds;
+struct shm_frag;
 struct rtcdate;
 
 // system calls
@@ -23,7 +25,15 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
-int shmget(int key, int size, int mode); //shmget
+int shmget(int key, int size, int flags); //shmget
+char* shmat(int,void*,int);//return value represents the starting address of the attached memory
+int shmdt(void *shmaddr);
+int shmctl(int shmid, int cmd, struct shmid_ds *buf);
+int shminfo(int slot, struct shmid_ds *buf);
+int freepages(void);
+int shmdefrag(int compact, struct shm_frag *out);
+int shm_open(const char *name, int oflag, int mode);
+int ftruncate(int fd, int length);
 
 // ulib.c
 int stat(const char*, struct stat*);

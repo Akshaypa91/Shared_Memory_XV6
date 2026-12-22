@@ -24,3 +24,8 @@ reader
 
 # VS Code
 .vscode/
+
+
+#other files
+kernel
+mkfs

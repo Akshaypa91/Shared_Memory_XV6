@@ -11,8 +11,24 @@ struct stat;
 struct superblock;
 
 //shm.c
-void shminit(void);
-int shmget_internal(int key, int size, int mode);
+struct proc;
+struct shmid_ds;
+void            shminit(void);
+int             shmget(int key, int size, int flags);
+char*           shmat(int shmid, void *shmaddr, int shmflg);
+int             shmdt(void *shmaddr);
+int             shmctl(int shmid, int cmd, struct shmid_ds *buf);
+int             shminfo(int slot, struct shmid_ds *buf);
+struct          shm_frag;                                          
+int             shm_defrag(int compact, struct shm_frag *out);   
+int             shm_fork(struct proc *parent, struct proc *child);
+void            shm_detach_all(struct proc *p, pde_t *pgdir);
+int             shm_open_obj(char *name, int oflag, int mode);
+void            shm_close_obj(int shmid);
+int             shm_truncate(int shmid, int len);
+int             shm_obj_size(int shmid);
+int             kfreepages(void);
+
 
 // bio.c
 void            binit(void);
@@ -189,6 +205,8 @@ void            switchuvm(struct proc*);
 void            switchkvm(void);
 int             copyout(pde_t*, uint, void*, uint);
 void            clearpteu(pde_t *pgdir, char *uva);
+int             mappages(pde_t*, void*, uint, uint, int);
+int unmap(pde_t *pgdir, uint va, int npages);
 
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))
