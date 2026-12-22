@@ -95,6 +95,7 @@ static int map_pages(pde_t *pgdir, uint va, struct shm *s, int perm) {
 }
 
 //Is [va, va+npages*PGSIZE) completely unused in this address space?
+//actual page table ke PTEs check karta hai
 static int range_free(struct proc *p, uint va, uint npages) {
   if(va < SHM_BASE || va + npages*PGSIZE > SHM_TOP || va + npages*PGSIZE < va){
     return 0;
@@ -696,7 +697,7 @@ void shm_detach_all(struct proc *p, pde_t *pgdir) {
     unmap_pages(pgdir, m->addr, s->npages);
     m->used = 0; //process attachment record free
     s->refcnt--; //active attachments cnt decrement
-    s->lpid  = p->pid; //last detaching process PID
+    s->lpid = p->pid; //last detaching process PID
     s->dtime = ticks; //detach time
 
     //agar koi attachment nahi bacha aur segment deletion ke liye mark hua
@@ -733,7 +734,7 @@ static int name_ok(const char *name) {
       return 0;
     }
   }
-  return n >= 2; //slash ke bad ik. character hona compulsory hai
+  return n >= 2; //slash ke bad ik character hona compulsory hai
 }
 
 //Open or create the object called "name" Returns its shmid and takes one
